@@ -1,0 +1,217 @@
+@import "tailwindcss";
+
+/* Geist is loaded by next/font in app/layout.tsx. */
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+}
+
+@theme {
+  /* Weights stop at semibold. */
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* One curve for all motion. */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 300ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Track orange. The only accent: logo, primary action, focus rings, selection. */
+  --color-accent: #e4572e;
+  /* Deeper shade for filled buttons. White text on it is 4.7:1. */
+  --color-accent-strong: #ca4721;
+  --color-accent-deep: #b43f1d;
+  --color-accent-soft: #fbe3da;
+
+  /* Medal tints for 1st, 2nd and 3rd. */
+  --color-gold: #d9a520;
+  --color-gold-soft: #fbf3db;
+  --color-gold-ink: #7a5800;
+  --color-silver: #a3abb5;
+  --color-silver-soft: #eef1f4;
+  --color-silver-ink: #475161;
+  --color-bronze: #c27a45;
+  --color-bronze-soft: #f7ebe1;
+  --color-bronze-ink: #80461f;
+
+  --shadow-card: 0 1px 2px 0 rgb(28 25 23 / 0.04), 0 4px 16px -4px rgb(28 25 23 / 0.08);
+  --shadow-bar: 0 -12px 24px -16px rgb(28 25 23 / 0.28);
+
+  --animate-rise-in: rise-in 450ms var(--ease-out) backwards;
+  --animate-enter: enter 350ms var(--ease-out) backwards;
+  --animate-pop: pop 300ms var(--ease-out);
+  --animate-check-in: check-in 350ms var(--ease-out) backwards;
+  --animate-breathe: breathe 500ms var(--ease-out) infinite alternate;
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes pop {
+    from {
+      transform: scale(0.96);
+    }
+  }
+
+  @keyframes check-in {
+    from {
+      opacity: 0;
+      transform: scale(0.5);
+    }
+  }
+
+  @keyframes breathe {
+    from {
+      opacity: 0.4;
+    }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    min-height: 100dvh;
+    background-color: var(--color-stone-100);
+    color: var(--color-stone-900);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd,
+  label,
+  legend {
+    text-wrap: pretty;
+  }
+
+  b,
+  strong,
+  optgroup {
+    font-weight: 600;
+  }
+
+  em,
+  i,
+  cite,
+  dfn,
+  var,
+  address {
+    font-style: normal;
+  }
+
+  a,
+  button,
+  input,
+  select,
+  label {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:not(:disabled),
+  label:has(> input[type="radio"]) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-stone-900);
+  }
+
+  input[type="search"]::-webkit-search-decoration,
+  input[type="search"]::-webkit-search-cancel-button,
+  input[type="search"]::-webkit-search-results-button,
+  input[type="search"]::-webkit-search-results-decoration {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
+/* Light press feedback for anything tappable. */
+@utility pressable {
+  transition-property: scale, opacity;
+  transition-duration: 300ms;
+  transition-timing-function: var(--ease-out);
+
+  &:active:not(:disabled) {
+    scale: 0.98;
+  }
+}
+
+/* Room for the sticky section bar when jumping to a section. */
+@utility scroll-below-nav {
+  scroll-margin-top: calc(var(--spacing) * 16 + var(--spacing) * 4);
+
+  @media (width >= 64rem) {
+    scroll-margin-top: calc(var(--spacing) * 6);
+  }
+}
+
+/* Primary action stays under the thumb while the form scrolls. */
+@utility sticky-action {
+  position: sticky;
+  bottom: 0;
+  padding-bottom: calc(var(--spacing) * 4 + env(safe-area-inset-bottom, 0px));
+}
+
+/* Sections below the fold rise in once. Set by lib/use-reveal.ts. */
+[data-reveal="hidden"] {
+  opacity: 0;
+  transform: translateY(24px);
+}
+
+[data-reveal="shown"] {
+  transition:
+    opacity 500ms var(--ease-out),
+    transform 500ms var(--ease-out);
+}
+
+/* Reduced motion: every state change lands at once. JS-driven motion checks the same query. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

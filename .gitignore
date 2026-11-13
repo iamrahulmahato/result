@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+.env
+.env.local
+.env*.local
+.data
+*.log
+.DS_Store
+*.tsbuildinfo
+.vercel
+
+# Local test scripts, screenshots and backups. They stay on this computer.
+.ui-check
+.backup
