@@ -1,4 +1,3 @@
-import { POINTS } from "@/lib/catalog";
 import { cleanText, FORMULA_RULE, looksLikeFormula } from "@/lib/text";
 import type { EntryInput, Position } from "@/lib/types";
 
@@ -59,6 +58,3 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
   };
 }
 
-export function pointsFor(position: Position) {
-  return POINTS[position];
-}

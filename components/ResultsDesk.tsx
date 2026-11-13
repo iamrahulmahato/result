@@ -9,6 +9,8 @@ import { ResultsList } from "@/components/ResultsList";
 import { SectionNav } from "@/components/SectionNav";
 import { SheetConnect } from "@/components/SheetConnect";
 import { Callout, ICON_DEFAULTS } from "@/components/ui";
+import { POINTS } from "@/lib/catalog";
+import { parsePointTable, sameTable, type PointTable } from "@/lib/points";
 import { newestFirst, standings } from "@/lib/standings";
 import type { EntryInput, Mode, Result } from "@/lib/types";
 
@@ -16,6 +18,8 @@ const POLL_MS = 12000;
 
 export function ResultsDesk() {
   const [results, setResults] = useState<Result[]>([]);
+  // Points for 1st, 2nd and 3rd, from the sheet's Config tab when connected.
+  const [points, setPoints] = useState<PointTable>(POINTS);
   const [mode, setMode] = useState<Mode | null>(null);
   const [ready, setReady] = useState(false);
   const [pinRequired, setPinRequired] = useState(false);
@@ -48,6 +52,7 @@ export function ResultsDesk() {
         mode?: Mode;
         pinRequired?: boolean;
         updatedAt?: string;
+        points?: unknown;
         results?: Result[];
         error?: string;
       };
@@ -60,6 +65,8 @@ export function ResultsDesk() {
       }
       const server = newestFirst(data.results ?? []);
       setResults((current) => keepRecentExtras(current, server));
+      const table = parsePointTable(data.points);
+      setPoints((current) => (sameTable(current, table) ? current : table));
       setMode(data.mode ?? null);
       setPinRequired(Boolean(data.pinRequired));
       setUpdatedAt(data.updatedAt ?? new Date().toISOString());
@@ -191,11 +198,18 @@ export function ResultsDesk() {
             </div>
           ) : null}
 
-          <EntryForm results={results} mode={mode} ready={ready} pinRequired={pinRequired} onSubmit={save} />
+          <EntryForm
+            results={results}
+            points={points}
+            mode={mode}
+            ready={ready}
+            pinRequired={pinRequired}
+            onSubmit={save}
+          />
 
           <div className="flex flex-col gap-4 sm:gap-6">
             <ResultsList results={results} fresh={fresh} link={link} updatedAt={updatedAt} ready={ready} />
-            <Leaderboard rows={table} ready={ready} />
+            <Leaderboard rows={table} points={points} ready={ready} />
           </div>
         </main>
 

@@ -10,18 +10,34 @@
  *    Execute as: Me
  *    Who has access: Anyone
  * 4. Copy the web app URL (it ends in /exec) into GOOGLE_APPS_SCRIPT_URL.
- * 5. Open that URL in a browser. You should see {"results":[...]}.
+ * 5. Open that URL in a browser. You should see {"ok":true,...,"results":[...]}.
+ *
+ * Points
+ * The Config tab sets the points for each place: 1, 2 and 3 in column A
+ * (Position) and the points in column B (Points). Every Points cell in the
+ * Results tab looks its place up there, so changing Config re-scores every
+ * result, in the sheet and on the website. Without a Config tab, or without a
+ * number for a place, that place scores 5, 3 or 1. To give one result its own
+ * points, type a number in its Points cell.
+ *
+ * After changing this script: Deploy → Manage deployments → Edit (pencil) →
+ * Version: New version → Deploy. Saving alone does not update the web app.
  */
 
 const SHEET_ID = "1Sn3g0cJP90ToVHRrmufkuRYNJlgw_XMIbFASMIDIZGo";
 const SECRET = "";
+const DEFAULT_POINTS = { 1: 5, 2: 3, 3: 1 };
+// Note on the Points header. Once it is there, results saved before this
+// version have been switched to the Config formula, and that never runs again.
+const POINTS_NOTE =
+  "Points come from the Config tab. Typing a number in one result's Points cell sets that result by hand.";
 
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-function sheet_() {
-  const ss = SpreadsheetApp.openById(SHEET_ID);
+function sheet_(ss) {
+  ss = ss || SpreadsheetApp.openById(SHEET_ID);
   let sh = ss.getSheetByName("Results");
   if (!sh) sh = ss.insertSheet("Results");
   if (sh.getLastRow() === 0) {
@@ -43,23 +59,36 @@ function sheet_() {
 function doGet(e) {
   var params = (e && e.parameter) || {};
   if (params.action === "append") return append_(params);
-  const values = sheet_().getDataRange().getValues();
+  var ss = SpreadsheetApp.openById(SHEET_ID);
+  var sh = sheet_(ss);
+  if (upgradeNeeded_(sh)) {
+    var lock = LockService.getScriptLock();
+    if (lock.tryLock(5000)) {
+      try {
+        upgradePointCells_(sh);
+      } finally {
+        lock.releaseLock();
+      }
+    }
+  }
+  const values = sh.getDataRange().getValues();
   const results = values.slice(1).map(function (row, index) {
     return {
       timestamp: row[0] instanceof Date ? row[0].toISOString() : String(row[0] || ""),
       event: String(row[1] || ""),
-      position: Number(String(row[2]).replace(/[^0-9]/g, "")) || 0,
+      position: positionOf_(row[2]),
       athleteName: String(row[3] || ""),
       district: String(row[4] || ""),
       bib: String(row[5] || ""),
-      points: Number(row[6]) || 0,
+      // What the Points cell works out to. null when it isn't a number.
+      points: typeof row[6] === "number" && isFinite(row[6]) ? row[6] : null,
       enteredBy: String(row[7] || ""),
       sheetRow: index + 2,
     };
   }).filter(function (row) {
     return row.event && row.athleteName && row.district && row.position >= 1 && row.position <= 3;
   });
-  return json_({ ok: true, results: results });
+  return json_({ ok: true, points: readPoints_(ss), results: results });
 }
 
 function doPost(e) {
@@ -80,14 +109,16 @@ function append_(body) {
     if (!body.event || !body.athleteName || !body.district || [1, 2, 3].indexOf(position) === -1) {
       return json_({ ok: false, error: "Incomplete entry" });
     }
-    var points = Number(body.points);
-    if (points !== 5 && points !== 3 && points !== 1) {
-      points = position === 1 ? 5 : position === 2 ? 3 : 1;
+    // Text starting with one of these would be stored as a formula.
+    var texts = [body.event, body.athleteName, body.district, body.enteredBy || ""];
+    if (texts.some(function (value) { return /^[=+\-@]/.test(String(value)); })) {
+      return json_({ ok: false, error: "Entries can't start with =, +, - or @" });
     }
     var lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
       var sh = sheet_();
+      upgradePointCells_(sh);
       var row = nextRow_(sh);
       if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), row - sh.getMaxRows());
       sh.getRange(row, 1, 1, 8).setValues([[
@@ -97,7 +128,7 @@ function append_(body) {
         body.athleteName,
         body.district,
         body.bib || "",
-        points,
+        pointsFormula_(row),
         body.enteredBy || "",
       ]]);
       // Commit before releasing the lock so the next save sees this row.
@@ -109,6 +140,61 @@ function append_(body) {
   } catch (error) {
     return json_({ ok: false, error: String(error) });
   }
+}
+
+/**
+ * Points cell for a row: its place's points from the Config tab, or 5, 3 or 1
+ * when Config has no number for that place.
+ */
+function pointsFormula_(row) {
+  var lookup = "VLOOKUP(C" + row + ",Config!$A:$B,2,FALSE)";
+  return "=IF(ISNUMBER(" + lookup + ")," + lookup + ",CHOOSE(C" + row + ",5,3,1))";
+}
+
+/**
+ * Points per place, worked out the same way as pointsFormula_: the first
+ * Config row for a place wins, and only a number counts.
+ */
+function readPoints_(ss) {
+  var points = { 1: DEFAULT_POINTS[1], 2: DEFAULT_POINTS[2], 3: DEFAULT_POINTS[3] };
+  var config = ss.getSheetByName("Config");
+  if (!config || config.getLastRow() === 0) return points;
+  var seen = {};
+  config.getRange(1, 1, config.getLastRow(), 2).getValues().forEach(function (row) {
+    var place = row[0];
+    if (typeof place !== "number" || [1, 2, 3].indexOf(place) === -1 || seen[place]) return;
+    seen[place] = true;
+    if (typeof row[1] === "number" && isFinite(row[1])) points[place] = row[1];
+  });
+  return points;
+}
+
+function upgradeNeeded_(sh) {
+  return sh.getRange(1, 7).getNote() !== POINTS_NOTE;
+}
+
+/**
+ * Runs once. Every result row's Points cell gets the Config formula, replacing
+ * the plain numbers older versions saved. Rows that aren't results are left
+ * alone. After this, a number typed into a Points cell by hand stays. Call
+ * with the script lock held.
+ */
+function upgradePointCells_(sh) {
+  if (!upgradeNeeded_(sh)) return;
+  var last = sh.getLastRow();
+  if (last >= 2) {
+    sh.getRange(2, 1, last - 1, 5).getValues().forEach(function (row, index) {
+      var position = positionOf_(row[2]);
+      if (isBlankRow_(row) || position < 1 || position > 3) return;
+      sh.getRange(index + 2, 7).setFormula(pointsFormula_(index + 2));
+    });
+  }
+  sh.getRange(1, 7).setNote(POINTS_NOTE);
+  SpreadsheetApp.flush();
+}
+
+function positionOf_(value) {
+  return Number(String(value).replace(/[^0-9]/g, "")) || 0;
 }
 
 /**

@@ -3,8 +3,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircleIcon, CheckIcon, FlagIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
-import { POINTS } from "@/lib/catalog";
 import { DEFAULT_OPTIONS, agesFor, formatEvent, useFormOptions } from "@/lib/form-options";
+import { pointsLabel, type PointTable } from "@/lib/points";
 import { placeLabel } from "@/lib/standings";
 import { FORMULA_RULE, looksLikeFormula } from "@/lib/text";
 import type { EntryInput, Mode, Position, Result } from "@/lib/types";
@@ -27,6 +27,8 @@ const NO_PROBLEMS = { name: "", district: "", bib: "", pin: "" };
 
 type Props = {
   results: Result[];
+  /** Points for each place, from the sheet's Config tab when connected. */
+  points: PointTable;
   mode: Mode | null;
   ready: boolean;
   pinRequired: boolean;
@@ -35,7 +37,7 @@ type Props = {
 
 type Confirmation = { tone: "success" | "warning"; title: string; detail: string };
 
-export function EntryForm({ results, mode, ready, pinRequired, onSubmit }: Props) {
+export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit }: Props) {
   const options = useFormOptions();
   const [eventId, setEventId] = useState(DEFAULT_OPTIONS.events[0].id);
   const [category, setCategory] = useState(DEFAULT_OPTIONS.categories[0]);
@@ -202,13 +204,12 @@ export function EntryForm({ results, mode, ready, pinRequired, onSubmit }: Props
         pin,
       });
       const onSheetNow = mode === "service-account" || mode === "apps-script";
-      const points = POINTS[position];
       setConfirm(
         onSheetNow
           ? {
               tone: "success",
               title: "Saved to the sheet",
-              detail: `${trimmedName} · ${placeLabel(position)} · ${activeDistrict} · ${points} ${points === 1 ? "pt" : "pts"}`,
+              detail: `${trimmedName} · ${placeLabel(position)} · ${activeDistrict} · ${pointsLabel(points[position])}`,
             }
           : {
               tone: "warning",
@@ -378,7 +379,7 @@ export function EntryForm({ results, mode, ready, pinRequired, onSubmit }: Props
                       {placeLabel(place)}
                     </span>
                     <span className={cx("text-xs font-medium", on ? "text-stone-300" : "text-stone-500")}>
-                      {POINTS[place]} {POINTS[place] === 1 ? "pt" : "pts"}
+                      {pointsLabel(points[place])}
                     </span>
                     {/* Marks places already saved for this event, so a finished podium is obvious. */}
                     {done ? (
@@ -498,7 +499,7 @@ export function EntryForm({ results, mode, ready, pinRequired, onSubmit }: Props
               // No names yet: the list is set up in Settings.
               <div className="flex min-w-0 flex-1 basis-36 flex-col gap-2">
                 <p className="text-sm font-medium text-stone-700">Entered by</p>
-                <Link href="/settings#entered-by" className={cx(button("secondary"), "w-full")}>
+                <Link href="/settings#entered-by" className={cx(button("secondary"), "w-full whitespace-nowrap")}>
                   <PlusIcon className="size-5" />
                   Add names
                 </Link>

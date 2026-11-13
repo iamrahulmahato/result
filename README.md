@@ -2,7 +2,7 @@
 
 Phone-first results entry for the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run, 21–22 November 2026, JRD Tata Sports Complex, Jamshedpur.
 
-Officials save 1st, 2nd, and 3rd. Every open phone polls the same list. Points are 5, 3, and 1, totaled by district. Each save appends one row to the `Results` tab.
+Officials save 1st, 2nd, and 3rd. Every open phone polls the same list. Points per place come from the sheet's `Config` tab (5, 3, and 1 if it has none) and are totaled by district. Each save adds one row to the `Results` tab.
 
 ## Run it on this computer
 
@@ -78,7 +78,16 @@ Every phone that opens that URL shares one list. A new row shows up on the other
 
 - The event, category, and age stay selected. After a save, the place moves from 1st to 2nd to 3rd, and the name, district, and bib clear.
 - "Entered by" is a dropdown. The phone remembers the last name chosen.
-- 1st is 5, 2nd is 3, 3rd is 1. Ties on points go to the district with more first places.
+- Points come from the `Config` tab (see below). Ties on points go to the district with more first places, then more second places.
+
+## Points: the Config tab
+
+The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in column A and **Points** in column B. Change a number there and every result is re-scored, in the `Results` tab and on the website, within about 20 seconds.
+
+- Each Points cell in `Results` is a formula that looks its place up in `Config`. The first time the updated script runs, it switches older rows to this formula and adds a note to the Points header.
+- A place with no number in `Config` scores 5, 3 or 1.
+- To give one result its own points, type a number in its Points cell.
+- This needs the Apps Script connection. The service-account option and the local preview use 5, 3 and 1.
 
 ## Settings: the dropdown lists
 

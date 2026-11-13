@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { TrophyIcon } from "@phosphor-icons/react";
-import { POINTS } from "@/lib/catalog";
+import { pointsLabel, type PointTable } from "@/lib/points";
 import { placeLabel } from "@/lib/standings";
 import type { Position, Standing } from "@/lib/types";
 import { useReveal } from "@/lib/use-reveal";
@@ -26,10 +26,12 @@ const COL = {
 
 type Props = {
   rows: Standing[];
+  /** Points for each place, shown in the key under the title. */
+  points: PointTable;
   ready: boolean;
 };
 
-export function Leaderboard({ rows, ready }: Props) {
+export function Leaderboard({ rows, points: perPlace, ready }: Props) {
   const reveal = useReveal<HTMLElement>();
   const uid = useId();
   const [armed, setArmed] = useState(false);
@@ -113,7 +115,7 @@ export function Leaderboard({ rows, ready }: Props) {
             {PLACES.map((place) => (
               <span key={place} className="inline-flex items-center gap-1.5 whitespace-nowrap">
                 <MedalDot place={place} />
-                {placeLabel(place)} {POINTS[place]} {POINTS[place] === 1 ? "pt" : "pts"}
+                {placeLabel(place)} {pointsLabel(perPlace[place])}
               </span>
             ))}
           </span>

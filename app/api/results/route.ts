@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { appendResult, connectionMode, errorMessage, errorStatus, readResults } from "@/lib/sheets";
+import { appendResult, connectionMode, errorMessage, errorStatus, readSheet } from "@/lib/sheets";
 import { validateEntry } from "@/lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -17,13 +17,14 @@ function pinOk(given: string | undefined) {
 export async function GET() {
   const mode = connectionMode();
   try {
-    const results = await readResults();
+    const { results, points } = await readSheet();
     return Response.json(
       {
         ok: true,
         mode,
         pinRequired: Boolean(process.env.ENTRY_PIN),
         updatedAt: new Date().toISOString(),
+        points,
         results,
       },
       { headers: { "Cache-Control": "no-store" } },

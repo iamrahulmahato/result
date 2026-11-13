@@ -2,7 +2,11 @@ import crypto from "crypto";
 import { POINTS } from "@/lib/catalog";
 import { savedScriptUrl, rememberScriptUrl } from "@/lib/connection";
 import { appendLocal, clearLocal, readLocal } from "@/lib/local-store";
+import { parsePointTable, type PointTable } from "@/lib/points";
 import type { EntryInput, Mode, Result } from "@/lib/types";
+
+/** Everything the page needs from the sheet: the results and the points for each place. */
+export type SheetData = { results: Result[]; points: PointTable };
 
 const SHEET_ID = process.env.GOOGLE_SHEET_ID || "1Sn3g0cJP90ToVHRrmufkuRYNJlgw_XMIbFASMIDIZGo";
 const TAB = "Results";
@@ -44,7 +48,7 @@ type TokenCache = { token: string; exp: number };
 
 let tokenCache: TokenCache | null = null;
 let sheetReady: Promise<void> | null = null;
-let readCache: { at: number; results: Result[] } | null = null;
+let readCache: { at: number; data: SheetData } | null = null;
 
 const READ_TTL_MS = 8000;
 
@@ -61,7 +65,7 @@ export async function connectAppsScript(rawUrl: string) {
   const url = cleanScriptUrl(rawUrl);
   await callScript(undefined, url);
   const waiting = await readLocal();
-  const already = await readViaScript(url);
+  const already = (await readViaScript(url)).results;
   for (const row of waiting) {
     const sent = already.some(
       (item) =>
@@ -89,9 +93,9 @@ export async function connectAppsScript(rawUrl: string) {
   rememberScriptUrl(url);
   await clearLocal();
   readCache = null;
-  const results = await readViaScript(url);
-  readCache = { at: Date.now(), results };
-  return { results, pushed: waiting.length };
+  const data = await readViaScript(url);
+  readCache = { at: Date.now(), data };
+  return { results: data.results, pushed: waiting.length };
 }
 
 function cleanScriptUrl(raw: string) {
@@ -110,14 +114,19 @@ function cleanScriptUrl(raw: string) {
   return `${url.origin}${url.pathname}`;
 }
 
-export async function readResults(): Promise<Result[]> {
+/**
+ * Points per place come from the sheet's Config tab through Apps Script. The
+ * preview and the service-account connection use 5, 3 and 1.
+ */
+export async function readSheet(): Promise<SheetData> {
   const mode = connectionMode();
-  if (mode === "local") return readLocal();
-  if (mode === "unconfigured") return [];
-  if (readCache && Date.now() - readCache.at < READ_TTL_MS) return readCache.results;
-  const results = mode === "apps-script" ? await readViaScript() : await readViaApi();
-  readCache = { at: Date.now(), results };
-  return results;
+  if (mode === "local") return { results: await readLocal(), points: { ...POINTS } };
+  if (mode === "unconfigured") return { results: [], points: { ...POINTS } };
+  if (readCache && Date.now() - readCache.at < READ_TTL_MS) return readCache.data;
+  const data =
+    mode === "apps-script" ? await readViaScript() : { results: await readViaApi(), points: { ...POINTS } };
+  readCache = { at: Date.now(), data };
+  return data;
 }
 
 export async function appendResult(entry: EntryInput): Promise<Result> {
@@ -160,8 +169,9 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
       points: String(points),
       enteredBy: entry.enteredBy,
     });
-    const rows = await readViaScript();
-    readCache = { at: Date.now(), results: rows };
+    const data = await readViaScript();
+    readCache = { at: Date.now(), data };
+    const rows = data.results;
     const exact = rows.filter(
       (row) => row.timestamp === timestamp && row.athleteName === entry.athleteName && row.event === entry.event,
     );
@@ -172,6 +182,7 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
       exact.at(-1) ??
       loose.at(-1) ?? {
         ...base,
+        points: data.points[entry.position],
         id: `script-${timestamp}`,
         sheetRow: rows.length + 1,
       }
@@ -398,7 +409,7 @@ async function callScript(params?: Record<string, string>, baseOverride?: string
       502,
     );
   }
-  let payload: { ok?: boolean; error?: string; results?: unknown } = {};
+  let payload: { ok?: boolean; error?: string; results?: unknown; points?: unknown } = {};
   try {
     payload = JSON.parse(text) as typeof payload;
   } catch {
@@ -410,13 +421,20 @@ async function callScript(params?: Record<string, string>, baseOverride?: string
   return payload;
 }
 
-async function readViaScript(baseOverride?: string) {
+async function readViaScript(baseOverride?: string): Promise<SheetData> {
   const payload = await callScript(undefined, baseOverride);
+  // Scripts deployed before the Config tab was used send no points table.
+  // They also send 0 for an empty Points cell, so 0 means "not set" there.
+  const legacy = payload.points === undefined;
+  const points = parsePointTable(payload.points);
   const rows = Array.isArray(payload.results) ? payload.results : [];
-  return rows.map((row, index) => normalizeScriptRow(row, index + 2)).filter((row): row is Result => row !== null);
+  const results = rows
+    .map((row, index) => normalizeScriptRow(row, index + 2, points, legacy))
+    .filter((row): row is Result => row !== null);
+  return { results, points };
 }
 
-function normalizeScriptRow(value: unknown, fallbackRow: number): Result | null {
+function normalizeScriptRow(value: unknown, fallbackRow: number, table: PointTable, legacy: boolean): Result | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Record<string, unknown>;
   const fromSheet = Number(row.sheetRow);
@@ -429,10 +447,11 @@ function normalizeScriptRow(value: unknown, fallbackRow: number): Result | null 
       athleteName: row.athleteName,
       district: row.district,
       bib: row.bib,
-      points: row.points,
+      points: legacy && row.points === 0 ? null : row.points,
       enteredBy: row.enteredBy,
     },
     sheetRow,
+    table,
   );
 }
 
@@ -482,7 +501,7 @@ function headerIndex(header: string[]) {
   return index;
 }
 
-function cellsToResult(cells: RowCells, sheetRow: number): Result | null {
+function cellsToResult(cells: RowCells, sheetRow: number, table: PointTable = POINTS): Result | null {
   const event = text(cells.event);
   const athleteName = text(cells.athleteName);
   const district = text(cells.district);
@@ -490,8 +509,10 @@ function cellsToResult(cells: RowCells, sheetRow: number): Result | null {
   if (!event || !athleteName || !district) return null;
   if (position !== 1 && position !== 2 && position !== 3) return null;
   const place = position as 1 | 2 | 3;
-  const recorded = Number(cells.points);
-  const points = Number.isFinite(recorded) && recorded > 0 ? recorded : POINTS[place];
+  // The Points cell as the sheet has it, 0 included. Empty or not a number:
+  // the points for that place.
+  const recorded = cells.points == null || cells.points === "" ? Number.NaN : Number(cells.points);
+  const points = Number.isFinite(recorded) ? recorded : table[place];
   return {
     id: `row-${sheetRow}`,
     sheetRow,
