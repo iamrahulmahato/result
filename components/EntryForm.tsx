@@ -21,9 +21,12 @@ import {
 } from "@/lib/form-options";
 import {
   ageGroupFor,
+  bandLabel,
   categoryForGender,
+  eventFor,
   genderFromText,
   matchDistrict,
+  parseBand,
   registeredBand,
   registeredEvents,
 } from "@/lib/match";
@@ -48,6 +51,14 @@ import {
 const PLACES: Position[] = [1, 2, 3];
 const BIB_PATTERN = /^[A-Za-z0-9-]+$/;
 const NO_PROBLEMS = { name: "", district: "", bib: "", pin: "" };
+
+/**
+ * Options a bib lookup added to the dropdowns because the LIST tab doesn't
+ * have them: built-in events (by id) and districts, and age groups per event.
+ * Kept for this tab, with the draft.
+ */
+type Extras = { events: string[]; districts: string[]; ages: Record<string, string[]> };
+const NO_EXTRAS: Extras = { events: [], districts: [], ages: {} };
 
 type Props = {
   results: Result[];
@@ -82,6 +93,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [confirmKey, setConfirmKey] = useState(0);
   const [stuck, setStuck] = useState(false);
+  const [extras, setExtras] = useState<Extras>(NO_EXTRAS);
   const nameRef = useRef<HTMLInputElement>(null);
   const districtRef = useRef<HTMLSelectElement>(null);
   const bibRef = useRef<HTMLInputElement>(null);
@@ -111,16 +123,20 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     pin: `${uid}-pin`,
   };
 
-  // The lists can change in Settings at any time. A choice that is no longer in
-  // its list falls back to the first option (or to "not chosen" for district
-  // and Entered by) instead of being saved.
-  const eventOption = options.events.find((item) => item.id === eventId) ?? options.events[0];
+  // The lists can change in the LIST tab at any time. A choice that is no longer
+  // in its list falls back to the first option (or to "not chosen" for district
+  // and Entered by) instead of being saved. Options a lookup added stay listed.
+  const events = withBuiltInEvents(options.events, extras.events);
+  /** Every event the lookup can recognise: the form's, then built-in ones the LIST tab lacks. */
+  const knownEvents = withBuiltInEvents(options.events);
+  const districts = withExtra(options.districts, extras.districts);
+  const eventOption = events.find((item) => item.id === eventId) ?? events[0];
   const categories = options.categories;
   const activeCategory = categories.includes(category) ? category : categories[0];
-  const ages = agesFor(options, eventOption, activeCategory);
+  const ages = ageList(eventOption, activeCategory);
   const activeAge = ages.includes(age) ? age : (ages[0] ?? "");
   const eventLabel = formatEvent(eventOption.name, activeCategory, activeAge);
-  const activeDistrict = options.districts.includes(district) ? district : "";
+  const activeDistrict = districts.includes(district) ? district : "";
   const officials = options.officials;
   const activeOfficial = officials.includes(enteredBy) ? enteredBy : "";
   const segmentedCategory = categories.length <= 3 && categories.every((name) => name.length <= 7);
@@ -171,9 +187,11 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
           gender?: unknown;
           age?: unknown;
           position?: Position;
+          extras?: unknown;
         };
         const savedEvent = draft.eventId ?? draft.disciplineId;
         const savedCategory = draft.category ?? draft.gender;
+        setExtras(cleanExtras(draft.extras));
         if (typeof savedEvent === "string") setEventId(savedEvent);
         if (typeof savedCategory === "string") setCategory(savedCategory);
         if (typeof draft.age === "string") setAge(draft.age);
@@ -191,11 +209,11 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     if (!hydrated) return;
     sessionStorage.setItem(
       "jma.draft",
-      JSON.stringify({ eventId: eventOption.id, category: activeCategory, age: activeAge, position }),
+      JSON.stringify({ eventId: eventOption.id, category: activeCategory, age: activeAge, position, extras }),
     );
     localStorage.setItem("jma.official", enteredBy);
     sessionStorage.setItem("jma.pin", pin);
-  }, [hydrated, eventOption.id, activeCategory, activeAge, position, enteredBy, pin]);
+  }, [hydrated, eventOption.id, activeCategory, activeAge, position, enteredBy, pin, extras]);
 
   useEffect(() => {
     return () => {
@@ -295,21 +313,47 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     setLookup({ ...lookup, picked: index, report });
   }
 
+  /** An event's age groups for a category, with any a lookup added. */
+  function ageList(event: EventOption, inCategory: string) {
+    return withExtra(agesFor(options, event, inCategory), extras.ages[event.id]);
+  }
+
+  /** Puts an option the LIST tab lacks into a dropdown, for this tab. Ages are per event. */
+  function addExtra(kind: "events" | "districts" | "ages", value: string, eventId = "") {
+    setExtras((current) => {
+      if (kind === "ages") {
+        const list = current.ages[eventId] ?? [];
+        return list.includes(value) ? current : { ...current, ages: { ...current.ages, [eventId]: [...list, value] } };
+      }
+      return current[kind].includes(value) ? current : { ...current, [kind]: [...current[kind], value] };
+    });
+  }
+
   /**
    * The age group to save under for an athlete in an event and category: the
-   * registered one when the event has it (or one band that holds it), else the
-   * one selected now, else the event's first.
+   * registered one when the event has it (or one band that holds it). If the
+   * list doesn't have it, it is added. With no registered group: the one
+   * selected now, else the event's first.
    */
   function ageFor(athlete: RegisteredAthlete, event: EventOption, inCategory: string) {
-    const list = agesFor(options, event, inCategory);
-    const fit = ageGroupFor(registeredBand(athlete, event), list);
-    return fit ?? (list.includes(activeAge) ? activeAge : (list[0] ?? ""));
+    const list = ageList(event, inCategory);
+    const band = registeredBand(athlete, event);
+    const fit = ageGroupFor(band, list);
+    if (fit) return fit;
+    // A group ("12–18", "85+"), not a single age.
+    if (band && band.lo !== band.hi) {
+      const label = bandLabel(band);
+      addExtra("ages", label, event.id);
+      return label;
+    }
+    return list.includes(activeAge) ? activeAge : (list[0] ?? "");
   }
 
   /** A registered event was tapped: save under it, with the athlete's age group for it. */
   function chooseEvent(eventId: string) {
-    const event = options.events.find((item) => item.id === eventId);
+    const event = knownEvents.find((item) => item.id === eventId);
     if (!event) return;
+    if (!events.some((item) => item.id === event.id)) addExtra("events", event.id);
     setEventId(event.id);
     if (lookup.kind !== "found" || lookup.picked === null || !lookup.report) return;
     const athlete = lookup.athletes[lookup.picked];
@@ -327,12 +371,13 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
 
   /**
    * Fills name, district, event, age group and (for a bib with one athlete, or
-   * a chosen one) category from the participant list. What the list doesn't
-   * have, or the form's lists don't offer, is left blank (district, name) or
-   * as it was (event, category, age group), without a warning. The event
-   * changes only when it's clear: the selected one stays if the athlete is
-   * registered for it, otherwise their only registered event is chosen. Every
-   * field stays editable.
+   * a chosen one) category from the participant list. A district, event or age
+   * group the LIST tab doesn't have is added to its dropdown and selected, as
+   * long as it is one the form knows (a Jharkhand district, a meet event, an
+   * age group). What the participant list doesn't have is left blank, without a
+   * warning. The event changes only when it's clear: the selected one stays if
+   * the athlete is registered for it, otherwise their only registered event is
+   * chosen. Every field stays editable.
    */
   function fill(
     athlete: RegisteredAthlete,
@@ -362,12 +407,18 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
       }
     }
 
-    const match = matchDistrict(athlete.district, options.districts);
+    let match = matchDistrict(athlete.district, districts);
+    // Not in the LIST tab: one of Jharkhand's districts is added to the list.
+    if (match.status === "unmatched") {
+      const known = matchDistrict(athlete.district, DEFAULT_OPTIONS.districts);
+      if (known.status === "matched") match = known;
+    }
     let chosen = activeDistrict;
     if (!keepDistrict) {
       if (match.status === "matched") {
         chosen = match.value;
         next.district = match.value;
+        if (!districts.includes(match.value)) addExtra("districts", match.value);
         setDistrict(match.value);
         flash(districtRef.current);
       } else if (previous.district !== undefined && district === previous.district) {
@@ -381,10 +432,12 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     const target = categoryForGender(athlete.gender, categories);
     const nextCategory = changeCategory && target ? target : activeCategory;
 
-    // Event: the selected one if the athlete is registered for it, else their only one.
-    const registered = registeredEvents(athlete, options.events);
+    // Event: the selected one if the athlete is registered for it, else their
+    // only one, added to the list when the LIST tab doesn't have it.
+    const registered = registeredEvents(athlete, knownEvents);
     const keepEvent = !registered.length || registered.some((event) => event.id === eventOption.id);
     const nextEvent = keepEvent || registered.length > 1 ? eventOption : registered[0];
+    if (!events.some((event) => event.id === nextEvent.id)) addExtra("events", nextEvent.id);
 
     // Age group from the registration, for that event and category.
     const nextAge = ageFor(athlete, nextEvent, nextCategory);
@@ -526,7 +579,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
         <div className="flex flex-col gap-4">
           <Field id={ids.event} label="Event">
             <Select id={ids.event} value={eventOption.id} onChange={(event) => setEventId(event.target.value)}>
-              {options.events.map((item) => (
+              {events.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>
@@ -703,7 +756,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
               <div aria-live="polite">
                 <BibStatus
                   state={lookup}
-                  events={options.events}
+                  events={knownEvents}
                   currentEventId={eventOption.id}
                   onPick={pick}
                   onChooseEvent={chooseEvent}
@@ -751,7 +804,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
               className={activeDistrict ? undefined : "text-stone-400"}
             >
               <option value="">Select district</option>
-              {options.districts.map((name) => (
+              {districts.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -861,6 +914,45 @@ function chooseAthlete(athletes: RegisteredAthlete[], category: string) {
   const wanted = genderFromText(category);
   const same = athletes.flatMap((athlete, index) => (wanted && athlete.gender === wanted ? [index] : []));
   return same.length === 1 ? same[0] : null;
+}
+
+/** `list`, then the built-in events it lacks: all of them, or only those with an id in `ids`. */
+function withBuiltInEvents(list: EventOption[], ids?: string[]) {
+  if (ids && !ids.length) return list;
+  const missing = DEFAULT_OPTIONS.events.filter(
+    (event) =>
+      (!ids || ids.includes(event.id)) &&
+      !list.some((item) => item.id === event.id) &&
+      // The same event under another name ("5 km Run") counts as there.
+      !eventFor(event.name, list),
+  );
+  return missing.length ? [...list, ...missing] : list;
+}
+
+/** `list`, then the entries of `extra` it doesn't have. */
+function withExtra(list: string[], extra: string[] | undefined) {
+  const missing = extra?.filter((item) => !list.includes(item)) ?? [];
+  return missing.length ? [...list, ...missing] : list;
+}
+
+/** Added options from a saved draft, keeping only what a lookup could have added. */
+function cleanExtras(value: unknown): Extras {
+  if (!value || typeof value !== "object") return NO_EXTRAS;
+  const raw = value as Record<string, unknown>;
+  const strings = (items: unknown) =>
+    Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [];
+  const ages: Record<string, string[]> = {};
+  if (raw.ages && typeof raw.ages === "object") {
+    for (const [eventId, labels] of Object.entries(raw.ages as Record<string, unknown>)) {
+      const valid = strings(labels).filter((label) => label.length <= 12 && parseBand(label) !== null);
+      if (valid.length) ages[eventId] = valid.slice(0, 20);
+    }
+  }
+  return {
+    events: strings(raw.events).filter((id) => DEFAULT_OPTIONS.events.some((event) => event.id === id)),
+    districts: strings(raw.districts).filter((name) => DEFAULT_OPTIONS.districts.includes(name)),
+    ages,
+  };
 }
 
 /** Why Entered by has no names: the LIST tab has none, or the site can't read the tab yet. */

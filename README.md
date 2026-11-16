@@ -94,12 +94,12 @@ The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in c
 
 Type a bib on the form and tap **Find**, press Enter, or move on to the next field. The site looks the bib up in the participant list, a Google Sheet it reads but never changes, and fills in:
 
-- **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", or one that isn't in the LIST tab, is left blank for you to choose.
+- **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", is left blank for you to choose.
 - **Category**, from the Gender column: Male → Men, Female → Women.
 - **Event**. The selected event stays if the athlete is registered for it; otherwise their only registered event is chosen. With several, the selected event stays.
-- **Age group**, from the "Age as on…" column, or from the road race entry for the run ("40 to 49 years; 5km"). A group that sits inside one of the event's groups counts: 35–39 is 30–39 for the run, 85+ is 80+. If the athlete's group isn't one of the event's, the selected age group stays.
+- **Age group**, from the "Age as on…" column, or from the road race entry for the run ("40 to 49 years; 5km"). A group that sits inside one of the event's groups counts: 35–39 is 30–39 for the run, 85+ is 80+.
 
-The card under the bib stays green: anything the form can't fill is left blank, or as it was, without a warning. The registered events are shown there as buttons; tap one to save under it. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
+If the LIST tab doesn't have the athlete's district, event or age group, the form adds it to that dropdown and selects it, as before the LIST tab. Districts are added only if they are one of Jharkhand's 24, and events only if they are one of the meet's. Added options stay in the dropdowns on that phone until the tab is closed. The card under the bib stays green, without warnings. The registered events are shown there as buttons; tap one to save under it. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
 
 In the participant list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
 

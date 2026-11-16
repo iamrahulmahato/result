@@ -46,8 +46,8 @@ type Note = { text: string; strong?: boolean };
 
 /**
  * Result of the bib lookup, under the bib field. A found athlete gets a plain
- * "found" card: the form takes what fits its lists and leaves the rest blank,
- * without warnings.
+ * "found" card: the form fills what it can, adding options the LIST tab
+ * lacks, and leaves the rest blank, without warnings.
  */
 export function BibStatus({ state, events, currentEventId, onPick, onChooseEvent, firstChoiceRef }: Props) {
   if (state.kind === "idle" || state.kind === "invalid") return null;
