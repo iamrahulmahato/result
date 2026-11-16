@@ -18,7 +18,7 @@ function pinOk(given: string | undefined) {
 export async function GET() {
   const mode = connectionMode();
   try {
-    const { results, points } = await readSheet();
+    const { results, points, lists, listsStatus } = await readSheet();
     return Response.json(
       {
         ok: true,
@@ -28,6 +28,9 @@ export async function GET() {
         bibLookup: participantSource().status !== "off",
         updatedAt: new Date().toISOString(),
         points,
+        // The form's dropdowns from the LIST tab; null when it couldn't be read.
+        lists,
+        listsStatus,
         results,
       },
       { headers: { "Cache-Control": "no-store" } },

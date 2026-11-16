@@ -11,8 +11,8 @@ import type { Gender, RegisteredAthlete } from "@/lib/types";
  * choose the sheet and the tab. PARTICIPANTS_SHEET_ID=off turns the lookup off.
  */
 
-/** The temporary participant list. Set PARTICIPANTS_SHEET_ID to use the official one. */
-const DEFAULT_SHEET_ID = "1zuB3qUgfsf3-CWhEH3hgedXsK-hkt3Q4kGyEuNl1Geg";
+/** The participant list used when PARTICIPANTS_SHEET_ID isn't set. */
+const DEFAULT_SHEET_ID = "1awC5aKiiCmHy2ldpZ1XkQRlSO0mGZYNvUCZT4gXxIvE";
 const DEFAULT_TAB = "Master";
 
 /** A downloaded list is used for this long before it is read again. */
@@ -230,7 +230,7 @@ function toAthlete(line: string[], columns: Columns): RegisteredAthlete {
 const nameKey = (name: string) => name.toLowerCase().replace(/[^a-z]/g, "");
 
 /**
- * Athletes by bib. One bib can belong to several athletes (in the temporary
+ * Athletes by bib. One bib can belong to several athletes (in the participant
  * list a man and a woman often share a number); the same athlete listed twice
  * is merged into one entry.
  */

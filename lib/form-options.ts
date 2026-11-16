@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { DISCIPLINES, DISTRICTS, MASTERS_AGES, RUN_AGES } from "@/lib/catalog";
+import { asSheetLists, type ListsStatus, type SheetLists } from "@/lib/lists";
 import { cleanText, looksLikeFormula } from "@/lib/text";
 
 /**
- * Dropdown lists for the results form. They are edited on the Settings page
- * and kept in this browser's localStorage, so each phone has its own copy.
- * Results already saved keep the names they were saved with.
+ * Dropdown lists for the results form. They come from the LIST tab of the
+ * results sheet, sent with every refresh of the results. When the sheet can't
+ * be read, a phone uses the last LIST tab it saw, then lists set on the phone
+ * before the LIST tab existed, then the built-in lists. Results already saved
+ * keep the names they were saved with.
  */
 
 /** Which age-group list an event uses. */
@@ -52,7 +55,7 @@ function defaultRunAges(): AgeOption[] {
   });
 }
 
-/** The championship lists from lib/catalog.ts. "Reset all lists" returns to these. */
+/** The built-in championship lists from lib/catalog.ts, used when no LIST tab has been read. */
 export const DEFAULT_OPTIONS: FormOptions = {
   events: DISCIPLINES.map((item) => ({ id: item.id, name: item.stored, ages: item.family })),
   categories: ["Men", "Women"],
@@ -79,10 +82,6 @@ export function agesFor(options: FormOptions, event: EventOption, category: stri
 export function formatEvent(eventName: string, category: string, age: string) {
   const detail = [category, age].filter(Boolean).join(" ");
   return detail ? `${eventName} · ${detail}` : eventName;
-}
-
-export function newEventId() {
-  return `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
 /* ---------- Cleaning stored data ---------- */
@@ -176,34 +175,107 @@ export function sanitizeOptions(input: unknown): FormOptions {
   };
 }
 
+/* ---------- Lists from the LIST tab ---------- */
+
+const RUN_EVENT = /\b(run|road|marathon)\b/i;
+
+/**
+ * The form's lists from the LIST tab. A list the tab leaves empty keeps its
+ * built-in one (Entered by may stay empty). Every event offers the tab's age
+ * groups; with none in the tab, the built-in Masters and run age groups stay.
+ */
+export function optionsFromLists(lists: SheetLists): FormOptions {
+  const ages = lists.ages.map((label) => ({ label }));
+  return sanitizeOptions({
+    events: lists.events.map((name) => ({
+      // A built-in event keeps its ID, so the event chosen before still counts after a reload.
+      id: DEFAULT_OPTIONS.events.find((event) => event.name.toLowerCase() === name.toLowerCase())?.id,
+      name,
+      // The run reads its age group from the road race entry in the bib lookup.
+      ages: RUN_EVENT.test(name) ? "run" : "masters",
+    })),
+    categories: lists.categories,
+    ageLists: ages.length ? AGE_LIST_IDS.map((id) => ({ id, ages })) : DEFAULT_OPTIONS.ageLists,
+    districts: lists.districts,
+    officials: lists.officials,
+  });
+}
+
 /* ---------- Store ---------- */
 
-const STORAGE_KEY = "jma.options";
-const listeners = new Set<() => void>();
-let cache: { raw: string | null; value: FormOptions } | null = null;
+/** Lists set on this phone on the Settings page before the LIST tab existed. */
+const PHONE_KEY = "jma.options";
+/** The last LIST tab this phone read, for when the sheet can't be reached. */
+const SAVED_KEY = "jma.lists";
 
-function readRaw() {
+/** Where the lists in use come from. */
+export type ListsSource = "sheet" | "saved" | "phone" | "defaults";
+export type ListsInfo = { source: ListsSource; status: ListsStatus | null; readAt: number | null };
+
+const listeners = new Set<() => void>();
+/** The LIST tab from the latest refresh in this tab. */
+let live: { key: string; options: FormOptions; readAt: number } | null = null;
+let lastStatus: ListsStatus | null = null;
+let savedCache: { raw: string | null; value: { options: FormOptions; readAt: number } | null } | null = null;
+let phoneCache: { raw: string | null; value: FormOptions | null } | null = null;
+let infoCache: ListsInfo | null = null;
+
+function storageGet(key: string) {
   try {
-    return window.localStorage.getItem(STORAGE_KEY);
+    return window.localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function snapshot(): FormOptions {
-  const raw = readRaw();
-  if (cache && cache.raw === raw) return cache.value;
-  let value = DEFAULT_OPTIONS;
+function savedLists() {
+  const raw = storageGet(SAVED_KEY);
+  if (savedCache && savedCache.raw === raw) return savedCache.value;
+  let value: { options: FormOptions; readAt: number } | null = null;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as { readAt?: unknown; lists?: unknown };
+      const lists = asSheetLists(parsed.lists);
+      if (lists) value = { options: optionsFromLists(lists), readAt: typeof parsed.readAt === "number" ? parsed.readAt : 0 };
+    } catch {
+      value = null;
+    }
+  }
+  savedCache = { raw, value };
+  return value;
+}
+
+function phoneLists() {
+  const raw = storageGet(PHONE_KEY);
+  if (phoneCache && phoneCache.raw === raw) return phoneCache.value;
+  let value: FormOptions | null = null;
   if (raw) {
     try {
       value = sanitizeOptions(JSON.parse(raw));
     } catch {
-      value = DEFAULT_OPTIONS;
+      value = null;
     }
   }
-  cache = { raw, value };
+  phoneCache = { raw, value };
   return value;
 }
+
+function snapshot(): FormOptions {
+  if (live) return live.options;
+  return savedLists()?.options ?? phoneLists() ?? DEFAULT_OPTIONS;
+}
+
+function infoSnapshot(): ListsInfo {
+  const saved = live ? null : savedLists();
+  const source: ListsSource = live ? "sheet" : saved ? "saved" : phoneLists() ? "phone" : "defaults";
+  const readAt = live ? live.readAt : (saved?.readAt ?? null);
+  if (!infoCache || infoCache.source !== source || infoCache.status !== lastStatus || infoCache.readAt !== readAt) {
+    infoCache = { source, status: lastStatus, readAt };
+  }
+  return infoCache;
+}
+
+const SERVER_INFO: ListsInfo = { source: "defaults", status: null, readAt: null };
 
 function serverSnapshot() {
   return DEFAULT_OPTIONS;
@@ -211,9 +283,9 @@ function serverSnapshot() {
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  // Another tab on this phone changed the lists.
+  // Another tab on this phone saved a newer copy.
   const onStorage = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null) listener();
+    if (event.key === SAVED_KEY || event.key === PHONE_KEY || event.key === null) listener();
   };
   window.addEventListener("storage", onStorage);
   return () => {
@@ -226,32 +298,50 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
-/** Saves the lists on this device. Returns false if the browser would not store them. */
-export function saveOptions(next: FormOptions) {
-  const value = sanitizeOptions(next);
-  const raw = JSON.stringify({ version: 1, ...value });
-  try {
-    window.localStorage.setItem(STORAGE_KEY, raw);
-  } catch {
-    return false;
+const STATUSES: ListsStatus[] = ["sheet", "no-tab", "update-script", "not-connected"];
+
+/**
+ * Takes the lists from a refresh of the results. New lists replace the ones in
+ * use straight away and are saved on the phone. No lists (the sheet couldn't
+ * be read) keeps whatever is in use.
+ */
+export function applySheetLists(value: unknown, statusValue: unknown) {
+  const status = STATUSES.find((item) => item === statusValue) ?? "not-connected";
+  const lists = status === "sheet" ? asSheetLists(value) : null;
+  let changed = status !== lastStatus;
+  lastStatus = status;
+  if (lists) {
+    const key = JSON.stringify(lists);
+    const readAt = Date.now();
+    if (!live || live.key !== key) {
+      live = { key, options: optionsFromLists(lists), readAt };
+      try {
+        window.localStorage.setItem(SAVED_KEY, JSON.stringify({ readAt, lists }));
+      } catch {
+        // Storage blocked: the lists still apply until the page closes.
+      }
+    } else {
+      live = { ...live, readAt };
+    }
+    changed = true;
   }
-  cache = { raw, value };
-  notify();
-  return true;
+  if (changed) notify();
 }
 
-export function resetOptions() {
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    return false;
-  }
-  cache = null;
-  notify();
-  return true;
+/** Reads the lists now, for pages that don't refresh the results. */
+export async function refreshLists() {
+  const response = await fetch("/api/results", { cache: "no-store" });
+  const data = (await response.json().catch(() => ({}))) as { lists?: unknown; listsStatus?: unknown };
+  if (!response.ok) throw new Error("Could not reach the sheet.");
+  applySheetLists(data.lists, data.listsStatus);
 }
 
-/** The current lists. Components re-render when they change, in this tab or another one. */
+/** The lists in use. Components re-render when they change, in this tab or another one. */
 export function useFormOptions() {
   return useSyncExternalStore(subscribe, snapshot, serverSnapshot);
+}
+
+/** Where the lists in use come from, and when the LIST tab was last read. */
+export function useListsInfo() {
+  return useSyncExternalStore(subscribe, infoSnapshot, () => SERVER_INFO);
 }

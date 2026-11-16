@@ -14,9 +14,9 @@ export type Discipline = {
  * and the 3rd Great Jharkhand Run, JRD Tata Sports Complex, 21–22 Nov 2026.
  * Track distances from this edition and the previous Jamshedpur timetable.
  *
- * These are the starting lists for the results form (see lib/form-options.ts).
- * Officials change the lists on the Settings page; "Reset all lists" returns
- * to these.
+ * These are the built-in lists for the results form (see lib/form-options.ts).
+ * The form uses the LIST tab of the results sheet instead whenever it can be
+ * read; a phone that has never read it uses these.
  */
 export const DISCIPLINES: Discipline[] = [
   { id: "100m", label: "100m", stored: "100m", family: "masters" },

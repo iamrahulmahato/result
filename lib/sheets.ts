@@ -2,11 +2,23 @@ import crypto from "crypto";
 import { POINTS } from "@/lib/catalog";
 import { savedScriptUrl, rememberScriptUrl } from "@/lib/connection";
 import { appendLocal, clearLocal, readLocal } from "@/lib/local-store";
+import { listsFromGrid, type ListsStatus, type SheetLists } from "@/lib/lists";
 import { parsePointTable, type PointTable } from "@/lib/points";
 import type { EntryInput, Mode, Result } from "@/lib/types";
 
-/** Everything the page needs from the sheet: the results and the points for each place. */
-export type SheetData = { results: Result[]; points: PointTable };
+/**
+ * Everything the page needs from the sheet: the results, the points for each
+ * place, and the dropdown lists from the LIST tab (null when they couldn't be
+ * read; listsStatus says why).
+ */
+export type SheetData = {
+  results: Result[];
+  points: PointTable;
+  lists: SheetLists | null;
+  listsStatus: ListsStatus;
+};
+
+const NO_LISTS = { lists: null, listsStatus: "not-connected" } as const;
 
 const SHEET_ID = process.env.GOOGLE_SHEET_ID || "1Sn3g0cJP90ToVHRrmufkuRYNJlgw_XMIbFASMIDIZGo";
 const TAB = "Results";
@@ -120,11 +132,15 @@ function cleanScriptUrl(raw: string) {
  */
 export async function readSheet(): Promise<SheetData> {
   const mode = connectionMode();
-  if (mode === "local") return { results: await readLocal(), points: { ...POINTS } };
-  if (mode === "unconfigured") return { results: [], points: { ...POINTS } };
+  if (mode === "local") return { results: await readLocal(), points: { ...POINTS }, ...NO_LISTS };
+  if (mode === "unconfigured") return { results: [], points: { ...POINTS }, ...NO_LISTS };
   if (readCache && Date.now() - readCache.at < READ_TTL_MS) return readCache.data;
-  const data =
-    mode === "apps-script" ? await readViaScript() : { results: await readViaApi(), points: { ...POINTS } };
+  let data: SheetData;
+  if (mode === "apps-script") data = await readViaScript();
+  else {
+    const [results, lists] = await Promise.all([readViaApi(), readListsViaApi()]);
+    data = { results, points: { ...POINTS }, ...lists };
+  }
   readCache = { at: Date.now(), data };
   return data;
 }
@@ -409,7 +425,7 @@ async function callScript(params?: Record<string, string>, baseOverride?: string
       502,
     );
   }
-  let payload: { ok?: boolean; error?: string; results?: unknown; points?: unknown } = {};
+  let payload: { ok?: boolean; error?: string; results?: unknown; points?: unknown; lists?: unknown } = {};
   try {
     payload = JSON.parse(text) as typeof payload;
   } catch {
@@ -431,7 +447,28 @@ async function readViaScript(baseOverride?: string): Promise<SheetData> {
   const results = rows
     .map((row, index) => normalizeScriptRow(row, index + 2, points, legacy))
     .filter((row): row is Result => row !== null);
-  return { results, points };
+  return { results, points, ...scriptLists(payload) };
+}
+
+/** The LIST tab from a script reply. A script deployed before LIST support sends no "lists" key at all. */
+function scriptLists(payload: { lists?: unknown }): Pick<SheetData, "lists" | "listsStatus"> {
+  if (!Object.prototype.hasOwnProperty.call(payload, "lists")) return { lists: null, listsStatus: "update-script" };
+  if (payload.lists === null) return { lists: null, listsStatus: "no-tab" };
+  const lists = listsFromGrid(payload.lists);
+  return lists ? { lists, listsStatus: "sheet" } : { lists: null, listsStatus: "no-tab" };
+}
+
+/** The LIST tab through the Sheets API (service account). A missing tab isn't an error for the results. */
+async function readListsViaApi(): Promise<Pick<SheetData, "lists" | "listsStatus">> {
+  try {
+    const payload = (await sheets(`/values/${encodeURIComponent("LIST!A1:J1000")}?valueRenderOption=FORMATTED_VALUE`)) as {
+      values?: unknown[][];
+    };
+    const lists = listsFromGrid(payload.values ?? []);
+    return lists ? { lists, listsStatus: "sheet" } : { lists: null, listsStatus: "no-tab" };
+  } catch {
+    return { lists: null, listsStatus: "no-tab" };
+  }
 }
 
 function normalizeScriptRow(value: unknown, fallbackRow: number, table: PointTable, legacy: boolean): Result | null {

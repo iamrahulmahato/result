@@ -20,6 +20,11 @@
  * number for a place, that place scores 5, 3 or 1. To give one result its own
  * points, type a number in its Points cell.
  *
+ * Dropdown lists
+ * The LIST tab holds the form's dropdowns: Events (A), Age Groups (B),
+ * Districts (C), Entered By (D) and Categories (E), with headings in row 1.
+ * The script sends the tab as shown in the sheet; the website reads it.
+ *
  * After changing this script: Deploy → Manage deployments → Edit (pencil) →
  * Version: New version → Deploy. Saving alone does not update the web app.
  */
@@ -88,7 +93,14 @@ function doGet(e) {
   }).filter(function (row) {
     return row.event && row.athleteName && row.district && row.position >= 1 && row.position <= 3;
   });
-  return json_({ ok: true, points: readPoints_(ss), results: results });
+  // A problem in the LIST tab must never stop the results from loading.
+  var lists = null;
+  try {
+    lists = readLists_(ss);
+  } catch (error) {
+    lists = null;
+  }
+  return json_({ ok: true, points: readPoints_(ss), lists: lists, results: results });
 }
 
 function doPost(e) {
@@ -167,6 +179,19 @@ function readPoints_(ss) {
     if (typeof row[1] === "number" && isFinite(row[1])) points[place] = row[1];
   });
   return points;
+}
+
+/**
+ * The LIST tab as shown in the sheet (so "30-34" stays text), up to 1000 rows
+ * and 10 columns. null when there is no LIST tab.
+ */
+function readLists_(ss) {
+  var sh = ss.getSheetByName("LIST");
+  if (!sh) return null;
+  var rows = Math.min(sh.getLastRow(), 1000);
+  var columns = Math.min(Math.max(sh.getLastColumn(), 1), 10);
+  if (rows < 1) return [];
+  return sh.getRange(1, 1, rows, columns).getDisplayValues();
 }
 
 function upgradeNeeded_(sh) {

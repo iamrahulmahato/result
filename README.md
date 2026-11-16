@@ -101,11 +101,11 @@ Type a bib on the form and tap **Find**, press Enter, or move on to the next fie
 
 The registered events are shown under the bib as buttons; tap one to save under it. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
 
-In the temporary list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
+In the participant list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
 
 The site reads the list again every 5 minutes, or sooner when a bib isn't found. Anyone with the site's link can look up a bib. The lookup sends only the name, district, gender and events, never ages or registration IDs.
 
-### Switching to the official sheet
+### Switching to another participant sheet
 
 1. In Google Sheets: **Share → General access → Anyone with the link → Viewer**.
 2. Set `PARTICIPANTS_SHEET_ID` to the sheet's ID or its whole link, in `.env.local` and in the Vercel project settings. If the participants aren't on a tab called `Master`, also set `PARTICIPANTS_TAB`.
@@ -116,22 +116,35 @@ PARTICIPANTS_SHEET_ID=https://docs.google.com/spreadsheets/d/…/edit
 PARTICIPANTS_TAB=Master
 ```
 
-Columns are found by their headings, in any order: one with "Bib", one with "Name", and, if the sheet has them, "District", "Gender", "Age" and any with "event". With nothing set, the site uses the temporary list; its ID is at the top of `lib/participants.ts`. `PARTICIPANTS_SHEET_ID=off` turns the lookup off.
+Columns are found by their headings, in any order: one with "Bib", one with "Name", and, if the sheet has them, "District", "Gender", "Age" and any with "event". With nothing set, the site uses the participant sheet whose ID is at the top of `lib/participants.ts`. `PARTICIPANTS_SHEET_ID=off` turns the lookup off.
 
-## Settings: the dropdown lists
+## Dropdown lists: the LIST tab
 
-Tap the gear at the top right of the page and enter the Settings password. Settings has one section each for events, categories, age groups, districts and the "Entered by" names. Tap a section to open it, type in the box at the bottom and press **Add**, or tap an entry to rename it, move it up or down, or remove it.
+The form's dropdowns come from the `LIST` tab of the results spreadsheet, so every phone shows the same options. Row 1 holds the headings:
 
-The default password is `12345gym`. To change it, set `SETTINGS_PASSWORD` in `.env.local`, and in the Vercel project settings for the live site. Set it if the code is in a public repository, because the default can be read there. The server checks the password, so it is never sent to phones. A tab stays unlocked until you tap **Lock** or close the tab. Like the entry code, this stops casual changes; it is not a private login.
+| Column | Heading | Fills |
+|---|---|---|
+| A | Events | Event |
+| B | Age Groups | Age group (every event offers the same list) |
+| C | Districts | District |
+| D | Entered By | Entered by |
+| E | Categories | Category (Men, Women…) |
+
+- **To add an option**, type it in the first empty cell of its column. **To remove one**, clear its cell. Empty cells and repeats are skipped.
+- Phones pick up a change within about 20 seconds, with no refresh needed. Results already saved keep the names they were saved with.
+- Age groups typed as `30-34` show as `30–34`, the way saved results write them.
+- A column left empty keeps the site's built-in list for it (in `lib/catalog.ts`); Entered by then has no names.
+- The tab comes through the Apps Script, so the script must be the current `apps-script/Code.gs`: paste it in, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**.
+- If the sheet can't be read, each phone keeps using the last LIST tab it read. A phone that has never read it uses the built-in lists.
+
+### Settings page
+
+The gear at the top right opens Settings, behind a password. It shows the lists in use, where they came from and when they were read, with a **Check the sheet again** button. The lists are changed in the sheet, not here.
+
+The default password is `12345gym`. To change it, set `SETTINGS_PASSWORD` in `.env.local`, and in the Vercel project settings for the live site. Set it if the code is in a public repository, because the default can be read there. The server checks the password, so it is never sent to phones. A tab stays unlocked until you tap **Lock** or close the tab.
 
 ```
 SETTINGS_PASSWORD=choose-your-own
 ```
-
-- Changes save on that phone straight away and show on the form at once.
-- Each phone keeps its own lists, in the browser's site data. Set them up on every phone used for entry. Clearing the browser's site data brings back the defaults.
-- Each event uses the Masters or the Great Jharkhand Run age groups. An age group can be limited to some categories, such as "40+" for Women only.
-- Renaming an entry doesn't change results already in the sheet.
-- **Reset all lists** returns to the defaults in `lib/catalog.ts`.
 
 Do not run the meet off `npm run dev` on one laptop if other phones need the same board. Deploy it, then everyone uses the Vercel link.

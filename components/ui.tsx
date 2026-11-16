@@ -31,8 +31,6 @@ const BUTTON_VARIANTS = {
   secondary:
     "border border-stone-300 bg-white font-medium text-stone-900 hover:border-stone-400 hover:bg-stone-50 disabled:cursor-not-allowed disabled:text-stone-500",
   quiet: "bg-stone-100 font-medium text-stone-800 hover:bg-stone-200",
-  danger:
-    "border border-red-200 bg-white font-medium text-red-700 hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50",
 };
 
 /** Both sizes stay at or above a 44px touch target. */

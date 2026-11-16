@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import Link from "next/link";
 import {
   CheckCircleIcon,
   CheckIcon,
@@ -9,7 +8,6 @@ import {
   FlagIcon,
   MagnifyingGlassIcon,
   PencilSimpleIcon,
-  PlusIcon,
 } from "@phosphor-icons/react";
 import { BibStatus, type FillReport, type LookupState } from "@/components/BibStatus";
 import { DEFAULT_OPTIONS, agesFor, formatEvent, useFormOptions, type EventOption } from "@/lib/form-options";
@@ -800,14 +798,12 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
               </Select>
             </Field>
           ) : (
-            // No names yet: the list is set up in Settings.
+            // No names in the LIST tab yet.
             <div className="flex min-w-0 flex-col gap-2">
               <p className="text-sm font-medium text-stone-700">Entered by</p>
-              <Link href="/settings#entered-by" className={cx(button("secondary"), "w-full whitespace-nowrap")}>
-                <PlusIcon className="size-5" />
-                Add names
-              </Link>
-              <p className="text-xs text-stone-500">Names are listed in Settings</p>
+              <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-600 ring-1 ring-stone-200">
+                No names yet. Add them in column D (Entered By) of the LIST tab in the Google Sheet.
+              </p>
             </div>
           )}
 

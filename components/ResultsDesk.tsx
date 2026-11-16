@@ -10,6 +10,7 @@ import { SectionNav } from "@/components/SectionNav";
 import { SheetConnect } from "@/components/SheetConnect";
 import { Callout, ICON_DEFAULTS } from "@/components/ui";
 import { POINTS } from "@/lib/catalog";
+import { applySheetLists } from "@/lib/form-options";
 import { parsePointTable, sameTable, type PointTable } from "@/lib/points";
 import { newestFirst, standings } from "@/lib/standings";
 import type { EntryInput, Mode, Result } from "@/lib/types";
@@ -56,6 +57,8 @@ export function ResultsDesk() {
         bibLookup?: boolean;
         updatedAt?: string;
         points?: unknown;
+        lists?: unknown;
+        listsStatus?: unknown;
         results?: Result[];
         error?: string;
       };
@@ -73,6 +76,8 @@ export function ResultsDesk() {
       setMode(data.mode ?? null);
       setPinRequired(Boolean(data.pinRequired));
       setBibLookup(data.bibLookup !== false);
+      // The form's dropdowns follow the LIST tab on every refresh.
+      applySheetLists(data.lists, data.listsStatus);
       setUpdatedAt(data.updatedAt ?? new Date().toISOString());
       setLink(data.mode === "local" ? "local" : "live");
       setBanner("");
