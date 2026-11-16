@@ -77,6 +77,7 @@ Every phone that opens that URL shares one list. A new row shows up on the other
 ## During the meet
 
 - The event, category, and age stay selected. After a save, the place moves from 1st to 2nd to 3rd, and the name, district, and bib clear.
+- Start each finisher with the bib: **Find** fills in the athlete from the participant list (see below).
 - "Entered by" is a dropdown. The phone remembers the last name chosen.
 - Points come from the `Config` tab (see below). Ties on points go to the district with more first places, then more second places.
 
@@ -88,6 +89,32 @@ The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in c
 - A place with no number in `Config` scores 5, 3 or 1.
 - To give one result its own points, type a number in its Points cell.
 - This needs the Apps Script connection. The service-account option and the local preview use 5, 3 and 1.
+
+## Bib lookup: the participant list
+
+Type a bib on the form and tap **Find**, press Enter, or move on to the next field. The site looks the bib up in the participant list, a Google Sheet it reads but never changes, and fills in:
+
+- **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", is shown under the bib and left for you to choose.
+- **Category**, from the Gender column: Male → Men, Female → Women.
+
+The events the athlete registered for are shown under the bib. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
+
+In the temporary list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
+
+The site reads the list again every 5 minutes, or sooner when a bib isn't found. Anyone with the site's link can look up a bib. The lookup sends only the name, district, gender and events, never ages or registration IDs.
+
+### Switching to the official sheet
+
+1. In Google Sheets: **Share → General access → Anyone with the link → Viewer**.
+2. Set `PARTICIPANTS_SHEET_ID` to the sheet's ID or its whole link, in `.env.local` and in the Vercel project settings. If the participants aren't on a tab called `Master`, also set `PARTICIPANTS_TAB`.
+3. Redeploy on Vercel (**Deployments → ⋯ → Redeploy**), or restart `npm run dev`.
+
+```
+PARTICIPANTS_SHEET_ID=https://docs.google.com/spreadsheets/d/…/edit
+PARTICIPANTS_TAB=Master
+```
+
+Columns are found by their headings, in any order: one with "Bib", one with "Name", and, if the sheet has them, "District", "Gender" and any with "event". With nothing set, the site uses the temporary list; its ID is at the top of `lib/participants.ts`. `PARTICIPANTS_SHEET_ID=off` turns the lookup off.
 
 ## Settings: the dropdown lists
 

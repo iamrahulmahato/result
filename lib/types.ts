@@ -27,6 +27,20 @@ export type EntryInput = {
   pin?: string;
 };
 
+/** One athlete from the participant list, as the bib lookup returns it. */
+export type RegisteredAthlete = {
+  /** As written in the list. */
+  bib: string;
+  name: string;
+  /** As written in the list. The phone matches it to its own district list. */
+  district: string;
+  /** From the Gender column, or from which events columns are filled. */
+  gender: Gender | null;
+  /** The Gender cell as written, shown when it can't be read as Men or Women. */
+  genderText: string;
+  events: string[];
+};
+
 export type Standing = {
   district: string;
   points: number;

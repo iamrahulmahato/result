@@ -23,6 +23,8 @@ export function ResultsDesk() {
   const [mode, setMode] = useState<Mode | null>(null);
   const [ready, setReady] = useState(false);
   const [pinRequired, setPinRequired] = useState(false);
+  // Bib lookup is on unless the server says PARTICIPANTS_SHEET_ID=off.
+  const [bibLookup, setBibLookup] = useState(true);
   const [updatedAt, setUpdatedAt] = useState("");
   const [link, setLink] = useState<"live" | "local" | "down">("live");
   const [banner, setBanner] = useState("");
@@ -51,6 +53,7 @@ export function ResultsDesk() {
         ok?: boolean;
         mode?: Mode;
         pinRequired?: boolean;
+        bibLookup?: boolean;
         updatedAt?: string;
         points?: unknown;
         results?: Result[];
@@ -69,6 +72,7 @@ export function ResultsDesk() {
       setPoints((current) => (sameTable(current, table) ? current : table));
       setMode(data.mode ?? null);
       setPinRequired(Boolean(data.pinRequired));
+      setBibLookup(data.bibLookup !== false);
       setUpdatedAt(data.updatedAt ?? new Date().toISOString());
       setLink(data.mode === "local" ? "local" : "live");
       setBanner("");
@@ -204,6 +208,7 @@ export function ResultsDesk() {
             mode={mode}
             ready={ready}
             pinRequired={pinRequired}
+            lookupEnabled={bibLookup}
             onSubmit={save}
           />
 

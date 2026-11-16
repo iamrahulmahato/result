@@ -2,12 +2,23 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCircleIcon, CheckIcon, FlagIcon, PencilSimpleIcon, PlusIcon } from "@phosphor-icons/react";
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  CircleNotchIcon,
+  FlagIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+} from "@phosphor-icons/react";
+import { BibStatus, type FillReport, type LookupState } from "@/components/BibStatus";
 import { DEFAULT_OPTIONS, agesFor, formatEvent, useFormOptions } from "@/lib/form-options";
+import { categoryForGender, genderFromText, matchDistrict } from "@/lib/match";
 import { pointsLabel, type PointTable } from "@/lib/points";
 import { placeLabel } from "@/lib/standings";
 import { FORMULA_RULE, looksLikeFormula } from "@/lib/text";
-import type { EntryInput, Mode, Position, Result } from "@/lib/types";
+import type { EntryInput, Mode, Position, RegisteredAthlete, Result } from "@/lib/types";
+import { useBibLookup, type LookupReply } from "@/lib/use-bib-lookup";
 import {
   Callout,
   CardHeader,
@@ -32,12 +43,14 @@ type Props = {
   mode: Mode | null;
   ready: boolean;
   pinRequired: boolean;
+  /** Shows Find next to the bib, which fills the athlete in from the participant list. */
+  lookupEnabled: boolean;
   onSubmit: (entry: EntryInput) => Promise<void>;
 };
 
 type Confirmation = { tone: "success" | "warning"; title: string; detail: string };
 
-export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit }: Props) {
+export function EntryForm({ results, points, mode, ready, pinRequired, lookupEnabled, onSubmit }: Props) {
   const options = useFormOptions();
   const [eventId, setEventId] = useState(DEFAULT_OPTIONS.events[0].id);
   const [category, setCategory] = useState(DEFAULT_OPTIONS.categories[0]);
@@ -61,6 +74,16 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
   const pinRef = useRef<HTMLInputElement>(null);
   const actionEnd = useRef<HTMLDivElement>(null);
   const savedTimer = useRef<number | null>(null);
+  const submitRef = useRef<HTMLButtonElement>(null);
+  const firstChoiceRef = useRef<HTMLButtonElement>(null);
+  const [lookup, setLookup] = useState<LookupState>({ kind: "idle" });
+  /** What the last lookup put in the form, so a different bib can take it out again. */
+  const autoFilled = useRef<{ name?: string; district?: string }>({});
+  /** Fields changed while a lookup ran. Its answer leaves them as they are. */
+  const typedDuring = useRef({ name: false, district: false });
+  /** Move focus to the athletes when a shared bib needs a choice. */
+  const focusChoice = useRef(false);
+  const bibLookup = useBibLookup(handleReply);
   const uid = useId();
   const ids = {
     title: `${uid}-title`,
@@ -117,6 +140,9 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
   };
   const valid = !problems.name && !problems.district && !problems.bib && !problems.pin;
   const shown = attempted ? problems : NO_PROBLEMS;
+  const bibHint = lookupEnabled && lookup.kind === "idle" ? "Find fills in the name, district and category." : undefined;
+  const bibError =
+    shown.bib || (lookup.kind === "invalid" ? (lookup.bib ? problems.bib : "Type a bib number first.") : "");
 
   useEffect(() => {
     const raw = sessionStorage.getItem("jma.draft");
@@ -175,6 +201,164 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
     return () => observer.disconnect();
   }, []);
 
+  // A shared bib with no clear match: the athletes to choose from get focus.
+  useEffect(() => {
+    if (!focusChoice.current || lookup.kind !== "found" || lookup.picked !== null) return;
+    focusChoice.current = false;
+    firstChoiceRef.current?.focus();
+  }, [lookup]);
+
+  /** Looks the bib up. `explicit` is a tap on Find or Enter: focus then moves on when the answer lands. */
+  function startLookup(explicit: boolean) {
+    if (!lookupEnabled) return;
+    const key = bib.trim();
+    if (!key || !BIB_PATTERN.test(key)) {
+      if (explicit) {
+        setLookup({ kind: "invalid", bib: key });
+        bibRef.current?.focus();
+      }
+      return;
+    }
+    if (bibLookup.find(key, explicit)) {
+      typedDuring.current = { name: false, district: false };
+      setLookup({ kind: "loading", bib: key });
+    }
+  }
+
+  function changeBib(value: string) {
+    setBib(value);
+    if (confirm) setConfirm(null);
+    // A different bib: what the old lookup filled in no longer belongs here.
+    if (lookup.kind !== "idle" && lookup.bib !== value.trim()) {
+      bibLookup.cancel();
+      setLookup({ kind: "idle" });
+      clearAutoFill();
+    }
+  }
+
+  /** Takes out what a lookup filled in, unless the official has changed it since. */
+  function clearAutoFill() {
+    const filled = autoFilled.current;
+    if (filled.name !== undefined && athleteName === filled.name) setAthleteName("");
+    if (filled.district !== undefined && district === filled.district) setDistrict("");
+    autoFilled.current = {};
+  }
+
+  function handleReply(reply: LookupReply, explicit: boolean) {
+    if (reply.kind !== "found") {
+      clearAutoFill();
+      setLookup(reply);
+      // Not found or not reachable: straight on to typing the name.
+      if (explicit) nameRef.current?.focus();
+      return;
+    }
+    const { athletes } = reply;
+    const choice = chooseAthlete(athletes, activeCategory);
+    if (choice === null) {
+      clearAutoFill();
+      setLookup({ kind: "found", bib: reply.bib, athletes, picked: null, report: null });
+      focusChoice.current = explicit;
+      return;
+    }
+    const report = fill(athletes[choice], {
+      changeCategory: athletes.length === 1,
+      keepTyped: true,
+      explicit,
+      pickedBy: athletes.length > 1 ? activeCategory : null,
+    });
+    setLookup({ kind: "found", bib: reply.bib, athletes, picked: choice, report });
+  }
+
+  /** The official chose one of the athletes who share the bib. */
+  function pick(index: number) {
+    if (lookup.kind !== "found") return;
+    const athlete = lookup.athletes[index];
+    if (!athlete) return;
+    const report = fill(athlete, { changeCategory: true, keepTyped: false, explicit: true, pickedBy: null });
+    setLookup({ ...lookup, picked: index, report });
+  }
+
+  /**
+   * Fills name, district and (for a bib with one athlete, or a chosen one)
+   * category from the participant list. Every field stays editable.
+   */
+  function fill(
+    athlete: RegisteredAthlete,
+    {
+      changeCategory,
+      keepTyped,
+      explicit,
+      pickedBy,
+    }: { changeCategory: boolean; keepTyped: boolean; explicit: boolean; pickedBy: string | null },
+  ): FillReport {
+    const previous = autoFilled.current;
+    const next: { name?: string; district?: string } = {};
+    const keepName = keepTyped && typedDuring.current.name;
+    const keepDistrict = keepTyped && typedDuring.current.district;
+    if (confirm) setConfirm(null);
+
+    let name = athleteName;
+    if (!keepName) {
+      if (athlete.name) {
+        name = athlete.name;
+        next.name = athlete.name;
+        setAthleteName(athlete.name);
+        flash(nameRef.current);
+      } else if (previous.name !== undefined && athleteName === previous.name) {
+        name = "";
+        setAthleteName("");
+      }
+    }
+
+    const match = matchDistrict(athlete.district, options.districts);
+    let chosen = activeDistrict;
+    if (!keepDistrict) {
+      if (match.status === "matched") {
+        chosen = match.value;
+        next.district = match.value;
+        setDistrict(match.value);
+        flash(districtRef.current);
+      } else if (previous.district !== undefined && district === previous.district) {
+        chosen = "";
+        setDistrict("");
+      }
+    }
+    autoFilled.current = next;
+
+    const target = categoryForGender(athlete.gender, categories);
+    let categoryChangedTo: string | null = null;
+    let checkAge = false;
+    let genderNote: string | null = null;
+    if (changeCategory && target && target !== activeCategory) {
+      setCategory(target);
+      categoryChangedTo = target;
+      checkAge = !agesFor(options, eventOption, target).includes(activeAge);
+    } else if (changeCategory && !target) {
+      genderNote = athlete.gender
+        ? `Listed as ${athlete.genderText || athlete.gender}. Choose the category above.`
+        : athlete.genderText
+          ? `Gender listed as “${athlete.genderText}”. Check the category.`
+          : "No gender in the participant list. Check the category.";
+    }
+
+    if (explicit) {
+      // On to whatever still needs typing, or to Save when nothing does.
+      const nextField = !name.trim() ? nameRef.current : !chosen ? districtRef.current : submitRef.current;
+      nextField?.focus();
+    }
+
+    return {
+      districtText: athlete.district,
+      district: match,
+      keptName: keepName && Boolean(athlete.name) && athlete.name !== athleteName.trim(),
+      keptDistrict: keepDistrict && match.status === "matched" && match.value !== activeDistrict,
+      categoryChangedTo,
+      checkAge,
+      genderNote,
+      pickedBy,
+    };
+  }
+
   function firstProblemField() {
     if (problems.name) return nameRef.current;
     if (problems.district) return districtRef.current;
@@ -221,12 +405,16 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
       setAthleteName("");
       setBib("");
       setDistrict("");
+      bibLookup.cancel();
+      setLookup({ kind: "idle" });
+      autoFilled.current = {};
       setAttempted(false);
       setPosition((place) => (place === 3 ? 1 : ((place + 1) as Position)));
       setPhase("saved");
       if (savedTimer.current) window.clearTimeout(savedTimer.current);
       savedTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
-      nameRef.current?.focus();
+      // The next finisher starts from the bib when it can fill in the rest.
+      (lookupEnabled ? bibRef : nameRef).current?.focus();
     } catch (caught) {
       setPhase("idle");
       setError(caught instanceof Error ? caught.message : "Could not save that result.");
@@ -414,6 +602,57 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
         </fieldset>
 
         <div className="flex flex-col gap-4">
+          <div>
+            <Field id={ids.bib} label="Bib number" optional error={bibError} hint={bibHint}>
+              <div className="flex gap-2">
+                <input
+                  ref={bibRef}
+                  id={ids.bib}
+                  className={fieldBase}
+                  value={bib}
+                  onChange={(event) => changeBib(event.target.value)}
+                  onBlur={() => startLookup(false)}
+                  onKeyDown={(event) => {
+                    // Enter looks the bib up instead of saving or jumping fields.
+                    if (event.key !== "Enter" || !lookupEnabled) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    startLookup(true);
+                  }}
+                  aria-invalid={bibError ? true : undefined}
+                  aria-describedby={describedBy(ids.bib, bibError, bibHint)}
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint={lookupEnabled ? "search" : "next"}
+                  maxLength={10}
+                  placeholder="1042"
+                />
+                {lookupEnabled ? (
+                  <button
+                    type="button"
+                    onClick={() => startLookup(true)}
+                    aria-busy={lookup.kind === "loading" || undefined}
+                    className={cx(button("secondary"), "shrink-0 px-4")}
+                  >
+                    {lookup.kind === "loading" ? (
+                      <CircleNotchIcon className="size-5 animate-spin" />
+                    ) : (
+                      <MagnifyingGlassIcon className="size-5" />
+                    )}
+                    Find
+                  </button>
+                ) : null}
+              </div>
+            </Field>
+            {lookupEnabled ? (
+              <div aria-live="polite">
+                <BibStatus state={lookup} onPick={pick} firstChoiceRef={firstChoiceRef} />
+              </div>
+            ) : null}
+          </div>
+
           <Field id={ids.name} label="Athlete name" error={shown.name}>
             <input
               ref={nameRef}
@@ -422,6 +661,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
               value={athleteName}
               onChange={(event) => {
                 setAthleteName(event.target.value);
+                typedDuring.current.name = true;
                 if (confirm) setConfirm(null);
               }}
               aria-invalid={shown.name ? true : undefined}
@@ -441,7 +681,10 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
               ref={districtRef}
               id={ids.district}
               value={activeDistrict}
-              onChange={(event) => setDistrict(event.target.value)}
+              onChange={(event) => {
+                setDistrict(event.target.value);
+                typedDuring.current.district = true;
+              }}
               aria-invalid={shown.district ? true : undefined}
               aria-describedby={describedBy(ids.district, shown.district)}
               aria-required="true"
@@ -456,57 +699,34 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
             </Select>
           </Field>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-4">
-            <Field id={ids.bib} label="Bib" optional error={shown.bib} className="flex-1 basis-36">
-              <input
-                ref={bibRef}
-                id={ids.bib}
-                className={fieldBase}
-                value={bib}
-                onChange={(event) => setBib(event.target.value)}
-                aria-invalid={shown.bib ? true : undefined}
-                aria-describedby={describedBy(ids.bib, shown.bib)}
-                inputMode="text"
-                autoCapitalize="characters"
-                spellCheck={false}
-                maxLength={10}
-                placeholder="1042"
-              />
-            </Field>
-            {officials.length ? (
-              <Field
+          {officials.length ? (
+            <Field id={ids.by} label="Entered by" hint="Remembered on this phone">
+              <Select
                 id={ids.by}
-                label="Entered by"
-                hint="Remembered on this phone"
-                className="flex-1 basis-36"
+                value={activeOfficial}
+                onChange={(event) => setEnteredBy(event.target.value)}
+                aria-describedby={describedBy(ids.by, "", "Remembered on this phone")}
+                className={activeOfficial ? undefined : "text-stone-400"}
               >
-                <Select
-                  id={ids.by}
-                  value={activeOfficial}
-                  onChange={(event) => setEnteredBy(event.target.value)}
-                  aria-describedby={describedBy(ids.by, "", "Remembered on this phone")}
-                  className={activeOfficial ? undefined : "text-stone-400"}
-                >
-                  <option value="">Choose name</option>
-                  {officials.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            ) : (
-              // No names yet: the list is set up in Settings.
-              <div className="flex min-w-0 flex-1 basis-36 flex-col gap-2">
-                <p className="text-sm font-medium text-stone-700">Entered by</p>
-                <Link href="/settings#entered-by" className={cx(button("secondary"), "w-full whitespace-nowrap")}>
-                  <PlusIcon className="size-5" />
-                  Add names
-                </Link>
-                <p className="text-xs text-stone-500">Names are listed in Settings</p>
-              </div>
-            )}
-          </div>
+                <option value="">Choose name</option>
+                {officials.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            // No names yet: the list is set up in Settings.
+            <div className="flex min-w-0 flex-col gap-2">
+              <p className="text-sm font-medium text-stone-700">Entered by</p>
+              <Link href="/settings#entered-by" className={cx(button("secondary"), "w-full whitespace-nowrap")}>
+                <PlusIcon className="size-5" />
+                Add names
+              </Link>
+              <p className="text-xs text-stone-500">Names are listed in Settings</p>
+            </div>
+          )}
 
           {pinRequired ? (
             <Field id={ids.pin} label="Entry code" error={shown.pin}>
@@ -551,6 +771,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
           </Callout>
         ) : null}
         <button
+          ref={submitRef}
           type="submit"
           disabled={blocked}
           aria-busy={busy || undefined}
@@ -570,6 +791,25 @@ export function EntryForm({ results, points, mode, ready, pinRequired, onSubmit 
       <p className="text-sm text-stone-500">The event stays. Place steps on to the next finisher.</p>
     </form>
   );
+}
+
+/**
+ * Which athlete to fill in when a bib comes back. One athlete: that one. A
+ * shared bib: the one whose gender matches the selected category, if exactly
+ * one does. Otherwise null, and the official chooses.
+ */
+function chooseAthlete(athletes: RegisteredAthlete[], category: string) {
+  if (athletes.length === 1) return 0;
+  const wanted = genderFromText(category);
+  const same = athletes.flatMap((athlete, index) => (wanted && athlete.gender === wanted ? [index] : []));
+  return same.length === 1 ? same[0] : null;
+}
+
+/** A short tint on a field the lookup just filled. */
+function flash(element: HTMLElement | null) {
+  if (!element || typeof element.animate !== "function") return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  element.animate([{ backgroundColor: "#fbe3da" }, { backgroundColor: "#ffffff" }], { duration: 500, easing: "ease-out" });
 }
 
 type SegmentedProps = {

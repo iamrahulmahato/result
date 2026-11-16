@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { participantSource } from "@/lib/participants";
 import { appendResult, connectionMode, errorMessage, errorStatus, readSheet } from "@/lib/sheets";
 import { validateEntry } from "@/lib/validate";
 
@@ -23,6 +24,8 @@ export async function GET() {
         ok: true,
         mode,
         pinRequired: Boolean(process.env.ENTRY_PIN),
+        // Whether the form shows the bib Find button.
+        bibLookup: participantSource().status !== "off",
         updatedAt: new Date().toISOString(),
         points,
         results,
