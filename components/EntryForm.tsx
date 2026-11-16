@@ -97,9 +97,6 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   const typedDuring = useRef({ name: false, district: false });
   /** Move focus to the athletes when a shared bib needs a choice. */
   const focusChoice = useRef(false);
-  /** Move focus to the registered events when it isn't clear which one to save under. */
-  const focusEvent = useRef(false);
-  const firstEventRef = useRef<HTMLButtonElement>(null);
   const bibLookup = useBibLookup(handleReply);
   const uid = useId();
   const ids = {
@@ -220,15 +217,11 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   }, []);
 
   // A shared bib with no clear match: the athletes to choose from get focus.
-  // Several registered events and none selected: the events get focus.
   useEffect(() => {
     if (lookup.kind !== "found") return;
     if (focusChoice.current && lookup.picked === null) {
       focusChoice.current = false;
       firstChoiceRef.current?.focus();
-    } else if (focusEvent.current) {
-      focusEvent.current = false;
-      firstEventRef.current?.focus();
     }
   }, [lookup]);
 
@@ -305,19 +298,12 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   /**
    * The age group to save under for an athlete in an event and category: the
    * registered one when the event has it (or one band that holds it), else the
-   * one selected now, else the event's first. `note` says when to check it.
+   * one selected now, else the event's first.
    */
   function ageFor(athlete: RegisteredAthlete, event: EventOption, inCategory: string) {
     const list = agesFor(options, event, inCategory);
     const fit = ageGroupFor(registeredBand(athlete, event), list);
-    if (fit) return { age: fit, note: null };
-    const kept = list.includes(activeAge) ? activeAge : (list[0] ?? "");
-    const note = athlete.age
-      ? `Registered age group ${athlete.age} isn't one of this event's. Check the age group.`
-      : kept !== activeAge
-        ? "Check the age group."
-        : null;
-    return { age: kept, note };
+    return fit ?? (list.includes(activeAge) ? activeAge : (list[0] ?? ""));
   }
 
   /** A registered event was tapped: save under it, with the athlete's age group for it. */
@@ -327,24 +313,26 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     setEventId(event.id);
     if (lookup.kind !== "found" || lookup.picked === null || !lookup.report) return;
     const athlete = lookup.athletes[lookup.picked];
-    const next = ageFor(athlete, event, activeCategory);
-    setAge(next.age);
-    const changed = event.id !== eventOption.id || next.age !== activeAge;
+    const nextAge = ageFor(athlete, event, activeCategory);
+    setAge(nextAge);
+    const changed = event.id !== eventOption.id || nextAge !== activeAge;
     setLookup({
       ...lookup,
       report: {
         ...lookup.report,
-        savingUnder: changed ? formatEvent(event.name, activeCategory, next.age) : lookup.report.savingUnder,
-        ageNote: next.note,
+        savingUnder: changed ? formatEvent(event.name, activeCategory, nextAge) : lookup.report.savingUnder,
       },
     });
   }
 
   /**
    * Fills name, district, event, age group and (for a bib with one athlete, or
-   * a chosen one) category from the participant list. The event changes only
-   * when it's clear: the selected one stays if the athlete is registered for
-   * it, otherwise their only registered event is chosen. Every field stays editable.
+   * a chosen one) category from the participant list. What the list doesn't
+   * have, or the form's lists don't offer, is left blank (district, name) or
+   * as it was (event, category, age group), without a warning. The event
+   * changes only when it's clear: the selected one stays if the athlete is
+   * registered for it, otherwise their only registered event is chosen. Every
+   * field stays editable.
    */
   function fill(
     athlete: RegisteredAthlete,
@@ -389,23 +377,14 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     }
     autoFilled.current = next;
 
-    // Category from the gender.
+    // Category from the gender; one that isn't Men or Women leaves the selected category.
     const target = categoryForGender(athlete.gender, categories);
     const nextCategory = changeCategory && target ? target : activeCategory;
-    let genderNote: string | null = null;
-    if (changeCategory && !target) {
-      genderNote = athlete.gender
-        ? `Listed as ${athlete.genderText || athlete.gender}. Choose the category above.`
-        : athlete.genderText
-          ? `Gender listed as “${athlete.genderText}”. Check the category.`
-          : "No gender in the participant list. Check the category.";
-    }
 
     // Event: the selected one if the athlete is registered for it, else their only one.
     const registered = registeredEvents(athlete, options.events);
     const keepEvent = !registered.length || registered.some((event) => event.id === eventOption.id);
-    const nextEvent = keepEvent ? eventOption : registered.length === 1 ? registered[0] : eventOption;
-    const eventUnclear = !keepEvent && registered.length > 1;
+    const nextEvent = keepEvent || registered.length > 1 ? eventOption : registered[0];
 
     // Age group from the registration, for that event and category.
     const nextAge = ageFor(athlete, nextEvent, nextCategory);
@@ -414,18 +393,13 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     // only the ones that changed could leave a stale age behind.
     setCategory(nextCategory);
     setEventId(nextEvent.id);
-    setAge(nextAge.age);
-    const changed = nextCategory !== activeCategory || nextEvent.id !== eventOption.id || nextAge.age !== activeAge;
+    setAge(nextAge);
+    const changed = nextCategory !== activeCategory || nextEvent.id !== eventOption.id || nextAge !== activeAge;
 
     if (explicit) {
-      if (eventUnclear) {
-        // Which event to save under comes first; the events get focus once shown.
-        focusEvent.current = true;
-      } else {
-        // On to whatever still needs typing, or to Save when nothing does.
-        const nextField = !name.trim() ? nameRef.current : !chosen ? districtRef.current : submitRef.current;
-        nextField?.focus();
-      }
+      // On to whatever still needs typing, or to Save when nothing does.
+      const nextField = !name.trim() ? nameRef.current : !chosen ? districtRef.current : submitRef.current;
+      nextField?.focus();
     }
 
     return {
@@ -433,10 +407,7 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
       district: match,
       keptName: keepName && Boolean(athlete.name) && athlete.name !== athleteName.trim(),
       keptDistrict: keepDistrict && match.status === "matched" && match.value !== activeDistrict,
-      // While the event is still to be chosen, the note asks for that instead.
-      savingUnder: changed && !eventUnclear ? formatEvent(nextEvent.name, nextCategory, nextAge.age) : null,
-      ageNote: nextAge.note,
-      genderNote,
+      savingUnder: changed ? formatEvent(nextEvent.name, nextCategory, nextAge) : null,
       pickedBy,
     };
   }
@@ -737,7 +708,6 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
                   onPick={pick}
                   onChooseEvent={chooseEvent}
                   firstChoiceRef={firstChoiceRef}
-                  firstEventRef={firstEventRef}
                 />
               </div>
             ) : null}

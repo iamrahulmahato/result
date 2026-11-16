@@ -4,7 +4,7 @@ import type { RefObject } from "react";
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react";
 import { Callout, cx } from "@/components/ui";
 import type { EventOption } from "@/lib/form-options";
-import { eventFor, registeredEvents, type DistrictMatch } from "@/lib/match";
+import { eventFor, type DistrictMatch } from "@/lib/match";
 import type { RegisteredAthlete } from "@/lib/types";
 
 /** What filling the form from one athlete did, for the notes under the bib. */
@@ -17,10 +17,6 @@ export type FillReport = {
   keptDistrict: boolean;
   /** The event label the form now saves under, when the lookup changed the event, category or age group. */
   savingUnder: string | null;
-  /** The registered age group didn't fit this event's age groups, or there was none. */
-  ageNote: string | null;
-  /** The gender couldn't be turned into a category. */
-  genderNote: string | null;
   /** One of several athletes with this bib, picked because this category is selected. */
   pickedBy: string | null;
 };
@@ -44,21 +40,16 @@ type Props = {
   /** Selects a registered event in the form. */
   onChooseEvent: (eventId: string) => void;
   firstChoiceRef: RefObject<HTMLButtonElement | null>;
-  firstEventRef: RefObject<HTMLButtonElement | null>;
 };
 
-type Note = { text: string; attention?: boolean; strong?: boolean };
+type Note = { text: string; strong?: boolean };
 
-/** Result of the bib lookup, under the bib field. */
-export function BibStatus({
-  state,
-  events,
-  currentEventId,
-  onPick,
-  onChooseEvent,
-  firstChoiceRef,
-  firstEventRef,
-}: Props) {
+/**
+ * Result of the bib lookup, under the bib field. A found athlete gets a plain
+ * "found" card: the form takes what fits its lists and leaves the rest blank,
+ * without warnings.
+ */
+export function BibStatus({ state, events, currentEventId, onPick, onChooseEvent, firstChoiceRef }: Props) {
   if (state.kind === "idle" || state.kind === "invalid") return null;
 
   if (state.kind === "loading") {
@@ -90,15 +81,14 @@ export function BibStatus({
   const { athletes, picked, report } = state;
   const athlete = picked === null ? null : athletes[picked];
   const shared = athletes.length > 1;
-  const notes = athlete && report ? notesFor(athlete, report, events, currentEventId) : [];
-  const attention = !athlete || notes.some((note) => note.attention);
+  const notes = athlete && report ? notesFor(report) : [];
   const title = !shared
     ? `Bib ${state.bib} found`
     : `Bib ${state.bib} is shared by ${athletes.length} athletes${athlete ? "" : ". Choose one."}`;
-  let firstEvent = true;
 
   return (
-    <Callout tone={attention ? "warning" : "success"} className="mt-3 animate-enter">
+    // Yellow only while a shared bib still needs one of its athletes chosen.
+    <Callout tone={athlete ? "success" : "warning"} className="mt-3 animate-enter">
       <p className="font-medium">{title}</p>
       {shared ? (
         <ul className="mt-2 flex flex-col gap-2">
@@ -140,7 +130,7 @@ export function BibStatus({
         <p className="mt-1 wrap-break-word">{summary(athlete, report)}</p>
       ) : null}
       {notes.map((note) => (
-        <p key={note.text} className={cx("mt-1", (note.attention || note.strong) && "font-medium")}>
+        <p key={note.text} className={cx("mt-1", note.strong && "font-medium")}>
           {note.text}
         </p>
       ))}
@@ -158,13 +148,10 @@ export function BibStatus({
                 );
               }
               const on = event.id === currentEventId;
-              const ref = firstEvent ? firstEventRef : undefined;
-              firstEvent = false;
               // A registered event the form knows: tap it to choose that event.
               return (
                 <li key={label}>
                   <button
-                    ref={ref}
                     type="button"
                     onClick={() => onChooseEvent(event.id)}
                     aria-pressed={on}
@@ -188,43 +175,23 @@ export function BibStatus({
   );
 }
 
-/** "Name · District · Men", with the district as the form has it when it matched. Missing parts are left out; the notes say what's missing. */
+/** "Name · District · Men", with the district as the form has it when it matched. Missing parts are left out. */
 function summary(athlete: RegisteredAthlete, report: FillReport | null) {
   const district = report?.district.status === "matched" ? report.district.value : athlete.district;
   return [athlete.name, district, athlete.gender ?? athlete.genderText].filter(Boolean).join(" · ");
 }
 
-function notesFor(athlete: RegisteredAthlete, report: FillReport, events: EventOption[], currentEventId: string): Note[] {
+/** What the lookup did. A field it couldn't fill gets no note: it is just left blank. */
+function notesFor(report: FillReport): Note[] {
   const notes: Note[] = [];
   if (report.pickedBy) {
     notes.push({ text: `Filled in the ${report.pickedBy} entry, because ${report.pickedBy} is selected.` });
   }
-  if (!athlete.name) notes.push({ text: "No name in the participant list. Type it below.", attention: true });
-  else if (report.keptName) notes.push({ text: "Kept the name you typed." });
-
-  if (report.district.status === "missing") {
-    notes.push({ text: "No district in the participant list. Choose it below.", attention: true });
-  } else if (report.district.status === "unmatched") {
-    notes.push({ text: `District listed as “${report.districtText}”. Choose it below.`, attention: true });
-  } else if (!report.district.exact) {
+  if (report.keptName) notes.push({ text: "Kept the name you typed." });
+  if (report.district.status === "matched" && !report.district.exact) {
     notes.push({ text: `District listed as “${report.districtText}”.` });
   }
   if (report.keptDistrict) notes.push({ text: "Kept the district you chose." });
-
   if (report.savingUnder) notes.push({ text: `Now saving under ${report.savingUnder}.`, strong: true });
-  if (report.ageNote) notes.push({ text: report.ageNote, attention: true });
-  if (report.genderNote) notes.push({ text: report.genderNote, attention: true });
-
-  // Checked against the event selected now, so it stays right if the official changes the event.
-  const registered = registeredEvents(athlete, events);
-  if (registered.length && !registered.some((event) => event.id === currentEventId)) {
-    notes.push({
-      text:
-        registered.length > 1
-          ? "Registered for more than one event. Tap the one to save under."
-          : "Not registered for the selected event. Tap the event below to switch.",
-      attention: true,
-    });
-  }
   return notes;
 }
