@@ -10,7 +10,15 @@ import {
   PencilSimpleIcon,
 } from "@phosphor-icons/react";
 import { BibStatus, type FillReport, type LookupState } from "@/components/BibStatus";
-import { DEFAULT_OPTIONS, agesFor, formatEvent, useFormOptions, type EventOption } from "@/lib/form-options";
+import {
+  DEFAULT_OPTIONS,
+  agesFor,
+  formatEvent,
+  useFormOptions,
+  useListsInfo,
+  type EventOption,
+  type ListsInfo,
+} from "@/lib/form-options";
 import {
   ageGroupFor,
   categoryForGender,
@@ -57,6 +65,7 @@ type Confirmation = { tone: "success" | "warning"; title: string; detail: string
 
 export function EntryForm({ results, points, mode, ready, pinRequired, lookupEnabled, onSubmit }: Props) {
   const options = useFormOptions();
+  const listsInfo = useListsInfo();
   const [eventId, setEventId] = useState(DEFAULT_OPTIONS.events[0].id);
   const [category, setCategory] = useState(DEFAULT_OPTIONS.categories[0]);
   const [age, setAge] = useState("");
@@ -798,11 +807,11 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
               </Select>
             </Field>
           ) : (
-            // No names in the LIST tab yet.
+            // No names to choose from: say why.
             <div className="flex min-w-0 flex-col gap-2">
               <p className="text-sm font-medium text-stone-700">Entered by</p>
               <p className="rounded-xl bg-stone-50 px-4 py-3 text-sm text-stone-600 ring-1 ring-stone-200">
-                No names yet. Add them in column D (Entered By) of the LIST tab in the Google Sheet.
+                {noNamesHint(listsInfo.status)}
               </p>
             </div>
           )}
@@ -882,6 +891,23 @@ function chooseAthlete(athletes: RegisteredAthlete[], category: string) {
   const wanted = genderFromText(category);
   const same = athletes.flatMap((athlete, index) => (wanted && athlete.gender === wanted ? [index] : []));
   return same.length === 1 ? same[0] : null;
+}
+
+/** Why Entered by has no names: the LIST tab has none, or the site can't read the tab yet. */
+function noNamesHint(status: ListsInfo["status"]) {
+  switch (status) {
+    case "sheet":
+      return "No names yet. Add them in column D (Entered By) of the LIST tab in the Google Sheet.";
+    case "update-script":
+      return "The names in column D (Entered By) of the LIST tab show here once the new Apps Script is deployed.";
+    case "no-tab":
+      return "The Google Sheet has no LIST tab. Add one with the names in column D (Entered By).";
+    case "not-connected":
+      return "Names come from column D (Entered By) of the LIST tab, and the Google Sheet can't be read right now.";
+    default:
+      // Before the first refresh.
+      return "Names come from column D (Entered By) of the LIST tab in the Google Sheet.";
+  }
 }
 
 /** A short tint on a field the lookup just filled. */

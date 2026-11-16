@@ -120,7 +120,7 @@ Columns are found by their headings, in any order: one with "Bib", one with "Nam
 
 ## Dropdown lists: the LIST tab
 
-The form's dropdowns come from the `LIST` tab of the results spreadsheet, so every phone shows the same options. Row 1 holds the headings:
+The form's dropdowns come from the `LIST` tab of the results spreadsheet (a tab named `List` or `Lists` works too), so every phone shows the same options. The form offers only what the tab lists. Row 1 holds the headings:
 
 | Column | Heading | Fills |
 |---|---|---|
@@ -130,11 +130,11 @@ The form's dropdowns come from the `LIST` tab of the results spreadsheet, so eve
 | D | Entered By | Entered by |
 | E | Categories | Category (Men, Women…) |
 
-- **To add an option**, type it in the first empty cell of its column. **To remove one**, clear its cell. Empty cells and repeats are skipped.
+- **To add an option**, type it in the first empty cell of its column. **To remove one**, clear its cell. Empty cells, placeholders such as `...`, and repeats are skipped.
 - Phones pick up a change within about 20 seconds, with no refresh needed. Results already saved keep the names they were saved with.
 - Age groups typed as `30-34` show as `30–34`, the way saved results write them.
 - A column left empty keeps the site's built-in list for it (in `lib/catalog.ts`); Entered by then has no names.
-- The tab comes through the Apps Script, so the script must be the current `apps-script/Code.gs`: paste it in, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**.
+- The tab comes through the Apps Script, so the script must be the current `apps-script/Code.gs`: paste it in, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**. Saving alone doesn't change what the website gets, and **New deployment** makes a new URL that the website doesn't call.
 - If the sheet can't be read, each phone keeps using the last LIST tab it read. A phone that has never read it uses the built-in lists.
 
 ### Settings page

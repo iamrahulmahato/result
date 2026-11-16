@@ -21,9 +21,10 @@
  * points, type a number in its Points cell.
  *
  * Dropdown lists
- * The LIST tab holds the form's dropdowns: Events (A), Age Groups (B),
- * Districts (C), Entered By (D) and Categories (E), with headings in row 1.
- * The script sends the tab as shown in the sheet; the website reads it.
+ * The LIST tab (a tab named List or Lists also works) holds the form's
+ * dropdowns: Events (A), Age Groups (B), Districts (C), Entered By (D) and
+ * Categories (E), with headings in row 1. The script sends the tab as shown in
+ * the sheet; the website reads it.
  *
  * After changing this script: Deploy → Manage deployments → Edit (pencil) →
  * Version: New version → Deploy. Saving alone does not update the web app.
@@ -182,11 +183,26 @@ function readPoints_(ss) {
 }
 
 /**
+ * The tab with the dropdown lists: LIST, or a tab named List or Lists in any
+ * capitals, with or without spaces around the name. null when there is none.
+ */
+function listSheet_(ss) {
+  var exact = ss.getSheetByName("LIST");
+  if (exact) return exact;
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i += 1) {
+    var name = String(sheets[i].getName()).trim().toLowerCase();
+    if (name === "list" || name === "lists") return sheets[i];
+  }
+  return null;
+}
+
+/**
  * The LIST tab as shown in the sheet (so "30-34" stays text), up to 1000 rows
  * and 10 columns. null when there is no LIST tab.
  */
 function readLists_(ss) {
-  var sh = ss.getSheetByName("LIST");
+  var sh = listSheet_(ss);
   if (!sh) return null;
   var rows = Math.min(sh.getLastRow(), 1000);
   var columns = Math.min(Math.max(sh.getLastColumn(), 1), 10);

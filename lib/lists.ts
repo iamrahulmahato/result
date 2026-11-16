@@ -37,6 +37,9 @@ function listFor(heading: string): ListKey | null {
   return null;
 }
 
+/** A cell with no letter or number, such as "..." or "?", holds a place in the tab and isn't an option. */
+const HAS_LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+
 /** "30-34", "30 to 34 years" → "30–34" and "60 +" → "60+", the way saved results write them. */
 export function tidyAge(value: string) {
   const range = value.match(/^(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})(?:\s*(?:years?|yrs?))?$/i);
@@ -49,7 +52,8 @@ export function tidyAge(value: string) {
  * Reads the LIST tab grid. Row 1 holds the headings and is skipped. Columns
  * are found by heading ("Events", "Age Groups", "Districts", "Entered By",
  * "Categories"); a list whose heading isn't found uses its usual column, A to E.
- * Empty cells, cells that look like formulas and repeats are left out.
+ * Empty cells, placeholders like "...", cells that look like formulas and
+ * repeats are left out.
  */
 export function listsFromGrid(grid: unknown): SheetLists | null {
   if (!Array.isArray(grid)) return null;
@@ -77,7 +81,7 @@ export function listsFromGrid(grid: unknown): SheetLists | null {
     for (const row of rows.slice(1)) {
       let value = cleanText((row[index] ?? "").replace(/[\r\n\t]+/g, " "), 80);
       if (key === "ages") value = tidyAge(value);
-      if (!value || looksLikeFormula(value) || seen.has(value.toLowerCase())) continue;
+      if (!value || !HAS_LETTER_OR_NUMBER.test(value) || looksLikeFormula(value) || seen.has(value.toLowerCase())) continue;
       seen.add(value.toLowerCase());
       lists[key].push(value);
       if (lists[key].length >= 300) break;
