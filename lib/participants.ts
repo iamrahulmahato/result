@@ -1,4 +1,4 @@
-import { genderFromText } from "@/lib/match";
+import { bandLabel, genderFromText, parseBand } from "@/lib/match";
 import { cleanText } from "@/lib/text";
 import type { Gender, RegisteredAthlete } from "@/lib/types";
 
@@ -87,14 +87,22 @@ export function parseCsv(text: string): string[][] {
 }
 
 type EventColumn = { index: number; gender: Gender | null; road: boolean };
-export type Columns = { bib: number; name: number; district: number; gender: number; events: EventColumn[] };
+export type Columns = {
+  bib: number;
+  name: number;
+  district: number;
+  gender: number;
+  age: number;
+  events: EventColumn[];
+};
 
 const heading = (cell: string) => cell.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /**
  * Finds the heading row (within the first ten) and the columns by their
  * headings, so the order of columns doesn't matter: one with "bib", one with
- * "name", and optionally "district", "gender" and any with "event". An event
+ * "name", and optionally "district", "gender", "age" and any with "event".
+ * Of several age columns, one headed like "Age as on…" or "Age group" wins. An event
  * heading with "men" or "women" tells the gender when the Gender cell is
  * empty; one with "road" or "run" holds one road race entry per cell.
  */
@@ -120,6 +128,8 @@ export function findColumns(rows: string[][]): { header: number; columns: Column
           : null;
       return [{ index, gender, road: /\b(road|run|marathon)\b/.test(cell) }];
     });
+    const ages = cells.flatMap((cell, index) => (/\bage\b/.test(cell) && !/\bevents?\b/.test(cell) ? [index] : []));
+    const age = ages.find((index) => /\b(as on|as of|group|category|band|class)\b/.test(cells[index])) ?? ages[0] ?? -1;
     return {
       header: row,
       columns: {
@@ -127,6 +137,7 @@ export function findColumns(rows: string[][]): { header: number; columns: Column
         name,
         district: cells.findIndex((cell) => /\b(district|dist)\b/.test(cell)),
         gender: cells.findIndex((cell) => /\b(gender|sex)\b/.test(cell)),
+        age,
         events,
       },
     };
@@ -204,12 +215,14 @@ function toAthlete(line: string[], columns: Columns): RegisteredAthlete {
     if (column.road) events.push(roadEvent(raw.replace(/[\r\n\t]+/g, " ")));
     else events.push(...raw.split(/[;,|\r\n]+/).map(tidyEvent).filter((item) => item && !EMPTY.test(item)));
   }
+  const band = parseBand(cellText(line, columns.age, 30));
   return {
     bib: cleanText(line[columns.bib] ?? "", 20),
     name: cellText(line, columns.name, 80),
     district: cellText(line, columns.district, 60),
     gender,
     genderText,
+    age: band ? bandLabel(band) : "",
     events: unique(events).slice(0, MAX_EVENTS),
   };
 }
@@ -238,6 +251,7 @@ export function buildIndex(text: string, tab = DEFAULT_TAB) {
       same.events = unique([...same.events, ...athlete.events]).slice(0, MAX_EVENTS);
       same.district ||= athlete.district;
       same.genderText ||= athlete.genderText;
+      same.age ||= athlete.age;
     } else {
       list.push(athlete);
       athletes += 1;

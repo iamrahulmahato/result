@@ -38,6 +38,9 @@ export type RegisteredAthlete = {
   gender: Gender | null;
   /** The Gender cell as written, shown when it can't be read as Men or Women. */
   genderText: string;
+  /** Registered age group, written like the form's: "40–44", "12–30", "85+". Empty when not given. */
+  age: string;
+  /** Registered events; a road race entry carries its age group ("Run 5 km · 40–49"). */
   events: string[];
 };
 

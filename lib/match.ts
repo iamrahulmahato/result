@@ -1,4 +1,5 @@
-import type { Gender } from "@/lib/types";
+import type { EventOption } from "@/lib/form-options";
+import type { Gender, RegisteredAthlete } from "@/lib/types";
 
 /**
  * Matching what people wrote in the participant list to the form's lists.
@@ -191,4 +192,91 @@ export function genderFromText(text: string): Gender | null {
 export function categoryForGender(gender: Gender | null, categories: string[]) {
   if (!gender) return null;
   return categories.find((name) => GENDER_WORDS[gender].includes(squash(name))) ?? null;
+}
+
+/** An age group as numbers: 40–44 is { lo: 40, hi: 44 }, 60+ is { lo: 60, hi: Infinity }. */
+export type Band = { lo: number; hi: number };
+
+/**
+ * "40-44", "40 to 49 years", "40–49", "60+", "60 and above" → a band. A plain
+ * age ("42", "42 years") is a band of one year. Anything else → null.
+ */
+export function parseBand(text: string): Band | null {
+  const value = text.toLowerCase();
+  const range = value.match(/(\d{1,3})\s*(?:-|–|—|to)\s*(\d{1,3})/);
+  if (range) {
+    const lo = Number(range[1]);
+    const hi = Number(range[2]);
+    return lo <= hi ? { lo, hi } : null;
+  }
+  const open = value.match(/(\d{1,3})\s*(?:\+|plus\b|and above|& above|above|or more|and over)/);
+  if (open) return { lo: Number(open[1]), hi: Number.POSITIVE_INFINITY };
+  const exact = value.match(/^\s*(\d{1,3})\s*(?:years?|yrs?)?\s*$/);
+  return exact ? { lo: Number(exact[1]), hi: Number(exact[1]) } : null;
+}
+
+/** A band written the way the form's age groups are: "40–44", "60+", or "42" for one age. */
+export function bandLabel(band: Band) {
+  if (band.hi === Number.POSITIVE_INFINITY) return `${band.lo}+`;
+  return band.lo === band.hi ? `${band.lo}` : `${band.lo}–${band.hi}`;
+}
+
+/**
+ * The age group in `labels` for a registered band: the same band, or else the
+ * only one that contains it (35–39 → 30–39 for the run, 85+ → 80+). Null when
+ * none or several fit.
+ */
+export function ageGroupFor(band: Band | null, labels: string[]) {
+  if (!band) return null;
+  const parsed = labels.map((label) => ({ label, band: parseBand(label) }));
+  const same = parsed.find((item) => item.band && item.band.lo === band.lo && item.band.hi === band.hi);
+  if (same) return same.label;
+  const holding = parsed.filter((item) => item.band && item.band.lo <= band.lo && band.hi <= item.band.hi);
+  return holding.length === 1 ? holding[0].label : null;
+}
+
+/**
+ * What an event is, ignoring how it's written: "100 M" and "100m" → "100m",
+ * "1 km Walk" and "1 km Race Walk" → "walk1km", "Run 5 km · 40–49" and
+ * "Great Jharkhand Run · 5 km" → "run5km".
+ */
+export function eventKey(text: string) {
+  const value = text.toLowerCase().replace(/(\d+(?:\.\d+)?)\s*(?:metres?|meters?|mtrs?)\b/g, "$1m");
+  const distance = value.match(/(\d+(?:\.\d+)?)\s*(km|k|m)\b/);
+  const length = distance ? `${distance[1]}${distance[2] === "k" ? "km" : distance[2]}` : "";
+  if (/\bwalk/.test(value)) return `walk${length}`;
+  if (/\b(run|road|marathon)\b/.test(value)) return `run${length}`;
+  return value.replace(/·.*$/, "").replace(/[^a-z0-9]/g, "");
+}
+
+/** The form event that a registered event stands for, or null. */
+export function eventFor(label: string, events: EventOption[]) {
+  const key = eventKey(label);
+  return key ? (events.find((event) => eventKey(event.name) === key) ?? null) : null;
+}
+
+/**
+ * The athlete's registered age group for this event. A run entry carries its
+ * own ("Run 5 km · 40–49"); otherwise it's the age group column.
+ */
+export function registeredBand(athlete: RegisteredAthlete, event: EventOption) {
+  if (event.ages === "run") {
+    const key = eventKey(event.name);
+    for (const label of athlete.events) {
+      const [name, ...rest] = label.split("·");
+      const band = rest.length ? parseBand(rest.join(" ")) : null;
+      if (band && eventKey(name) === key) return band;
+    }
+  }
+  return parseBand(athlete.age);
+}
+
+/** The form events an athlete is registered for, in the order the list gives them. */
+export function registeredEvents(athlete: RegisteredAthlete, events: EventOption[]) {
+  const found: EventOption[] = [];
+  for (const label of athlete.events) {
+    const event = eventFor(label, events);
+    if (event && !found.includes(event)) found.push(event);
+  }
+  return found;
 }

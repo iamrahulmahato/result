@@ -3,7 +3,8 @@
 import type { RefObject } from "react";
 import { CheckIcon, CircleNotchIcon } from "@phosphor-icons/react";
 import { Callout, cx } from "@/components/ui";
-import type { DistrictMatch } from "@/lib/match";
+import type { EventOption } from "@/lib/form-options";
+import { eventFor, registeredEvents, type DistrictMatch } from "@/lib/match";
 import type { RegisteredAthlete } from "@/lib/types";
 
 /** What filling the form from one athlete did, for the notes under the bib. */
@@ -14,10 +15,10 @@ export type FillReport = {
   /** The official typed a different name, or chose a district, while the lookup ran; theirs stayed. */
   keptName: boolean;
   keptDistrict: boolean;
-  /** The category switched to the athlete's gender. */
-  categoryChangedTo: string | null;
-  /** The age group changed with the category. */
-  checkAge: boolean;
+  /** The event label the form now saves under, when the lookup changed the event, category or age group. */
+  savingUnder: string | null;
+  /** The registered age group didn't fit this event's age groups, or there was none. */
+  ageNote: string | null;
   /** The gender couldn't be turned into a category. */
   genderNote: string | null;
   /** One of several athletes with this bib, picked because this category is selected. */
@@ -35,15 +36,29 @@ export type LookupState =
 
 type Props = {
   state: LookupState;
+  /** The form's events and the selected one, so registered events can be tapped to choose them. */
+  events: EventOption[];
+  currentEventId: string;
   /** Fills the form from athletes[index] when a bib is shared. */
   onPick: (index: number) => void;
+  /** Selects a registered event in the form. */
+  onChooseEvent: (eventId: string) => void;
   firstChoiceRef: RefObject<HTMLButtonElement | null>;
+  firstEventRef: RefObject<HTMLButtonElement | null>;
 };
 
-type Note = { text: string; attention?: boolean };
+type Note = { text: string; attention?: boolean; strong?: boolean };
 
 /** Result of the bib lookup, under the bib field. */
-export function BibStatus({ state, onPick, firstChoiceRef }: Props) {
+export function BibStatus({
+  state,
+  events,
+  currentEventId,
+  onPick,
+  onChooseEvent,
+  firstChoiceRef,
+  firstEventRef,
+}: Props) {
   if (state.kind === "idle" || state.kind === "invalid") return null;
 
   if (state.kind === "loading") {
@@ -75,11 +90,12 @@ export function BibStatus({ state, onPick, firstChoiceRef }: Props) {
   const { athletes, picked, report } = state;
   const athlete = picked === null ? null : athletes[picked];
   const shared = athletes.length > 1;
-  const notes = athlete && report ? notesFor(athlete, report) : [];
+  const notes = athlete && report ? notesFor(athlete, report, events, currentEventId) : [];
   const attention = !athlete || notes.some((note) => note.attention);
   const title = !shared
     ? `Bib ${state.bib} found`
     : `Bib ${state.bib} is shared by ${athletes.length} athletes${athlete ? "" : ". Choose one."}`;
+  let firstEvent = true;
 
   return (
     <Callout tone={attention ? "warning" : "success"} className="mt-3 animate-enter">
@@ -124,22 +140,47 @@ export function BibStatus({ state, onPick, firstChoiceRef }: Props) {
         <p className="mt-1 wrap-break-word">{summary(athlete, report)}</p>
       ) : null}
       {notes.map((note) => (
-        <p key={note.text} className={cx("mt-1", note.attention && "font-medium")}>
+        <p key={note.text} className={cx("mt-1", (note.attention || note.strong) && "font-medium")}>
           {note.text}
         </p>
       ))}
       {athlete?.events.length ? (
         <div className="mt-2">
           <p className="text-xs font-medium">Registered for</p>
-          <ul className="mt-1 flex flex-wrap gap-1.5">
-            {athlete.events.map((event) => (
-              <li
-                key={event}
-                className="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-stone-700 ring-1 ring-stone-900/10"
-              >
-                {event}
-              </li>
-            ))}
+          <ul className="mt-1 flex flex-wrap gap-2">
+            {athlete.events.map((label) => {
+              const event = eventFor(label, events);
+              if (!event) {
+                return (
+                  <li key={label} className="rounded-full bg-white px-3 py-1.5 text-xs font-medium text-stone-700 ring-1 ring-stone-900/10">
+                    {label}
+                  </li>
+                );
+              }
+              const on = event.id === currentEventId;
+              const ref = firstEvent ? firstEventRef : undefined;
+              firstEvent = false;
+              // A registered event the form knows: tap it to choose that event.
+              return (
+                <li key={label}>
+                  <button
+                    ref={ref}
+                    type="button"
+                    onClick={() => onChooseEvent(event.id)}
+                    aria-pressed={on}
+                    className={cx(
+                      "pressable inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-medium",
+                      on
+                        ? "bg-stone-900 text-white"
+                        : "bg-white text-stone-800 ring-1 ring-stone-900/15 hover:bg-stone-50",
+                    )}
+                  >
+                    {on ? <CheckIcon className="size-4" /> : null}
+                    {label}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       ) : null}
@@ -153,7 +194,7 @@ function summary(athlete: RegisteredAthlete, report: FillReport | null) {
   return [athlete.name, district, athlete.gender ?? athlete.genderText].filter(Boolean).join(" · ");
 }
 
-function notesFor(athlete: RegisteredAthlete, report: FillReport): Note[] {
+function notesFor(athlete: RegisteredAthlete, report: FillReport, events: EventOption[], currentEventId: string): Note[] {
   const notes: Note[] = [];
   if (report.pickedBy) {
     notes.push({ text: `Filled in the ${report.pickedBy} entry, because ${report.pickedBy} is selected.` });
@@ -170,12 +211,20 @@ function notesFor(athlete: RegisteredAthlete, report: FillReport): Note[] {
   }
   if (report.keptDistrict) notes.push({ text: "Kept the district you chose." });
 
-  if (report.categoryChangedTo) {
+  if (report.savingUnder) notes.push({ text: `Now saving under ${report.savingUnder}.`, strong: true });
+  if (report.ageNote) notes.push({ text: report.ageNote, attention: true });
+  if (report.genderNote) notes.push({ text: report.genderNote, attention: true });
+
+  // Checked against the event selected now, so it stays right if the official changes the event.
+  const registered = registeredEvents(athlete, events);
+  if (registered.length && !registered.some((event) => event.id === currentEventId)) {
     notes.push({
-      text: `Category changed to ${report.categoryChangedTo}.${report.checkAge ? " Check the age group." : ""}`,
-      attention: report.checkAge,
+      text:
+        registered.length > 1
+          ? "Registered for more than one event. Tap the one to save under."
+          : "Not registered for the selected event. Tap the event below to switch.",
+      attention: true,
     });
   }
-  if (report.genderNote) notes.push({ text: report.genderNote, attention: true });
   return notes;
 }

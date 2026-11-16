@@ -96,8 +96,10 @@ Type a bib on the form and tap **Find**, press Enter, or move on to the next fie
 
 - **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", is shown under the bib and left for you to choose.
 - **Category**, from the Gender column: Male → Men, Female → Women.
+- **Event**. The selected event stays if the athlete is registered for it; otherwise their only registered event is chosen. With several to choose from, the form asks you to tap one.
+- **Age group**, from the "Age as on…" column, or from the road race entry for the run ("40 to 49 years; 5km"). A group that sits inside one of the event's groups counts: 35–39 is 30–39 for the run, 85+ is 80+.
 
-The events the athlete registered for are shown under the bib. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
+The registered events are shown under the bib as buttons; tap one to save under it. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
 
 In the temporary list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
 
@@ -114,7 +116,7 @@ PARTICIPANTS_SHEET_ID=https://docs.google.com/spreadsheets/d/…/edit
 PARTICIPANTS_TAB=Master
 ```
 
-Columns are found by their headings, in any order: one with "Bib", one with "Name", and, if the sheet has them, "District", "Gender" and any with "event". With nothing set, the site uses the temporary list; its ID is at the top of `lib/participants.ts`. `PARTICIPANTS_SHEET_ID=off` turns the lookup off.
+Columns are found by their headings, in any order: one with "Bib", one with "Name", and, if the sheet has them, "District", "Gender", "Age" and any with "event". With nothing set, the site uses the temporary list; its ID is at the top of `lib/participants.ts`. `PARTICIPANTS_SHEET_ID=off` turns the lookup off.
 
 ## Settings: the dropdown lists
 

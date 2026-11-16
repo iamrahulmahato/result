@@ -10,6 +10,21 @@ export type LookupReply =
 
 type Request = { bib: string; explicit: boolean; controller: AbortController; timedOut: boolean };
 
+/** One athlete from the reply, with every field present, so the form never trips on a missing one. */
+function asAthlete(value: unknown): RegisteredAthlete {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const text = (field: unknown) => (typeof field === "string" ? field : "");
+  return {
+    bib: text(raw.bib),
+    name: text(raw.name),
+    district: text(raw.district),
+    gender: raw.gender === "Men" || raw.gender === "Women" ? raw.gender : null,
+    genderText: text(raw.genderText),
+    age: text(raw.age),
+    events: Array.isArray(raw.events) ? raw.events.filter((event): event is string => typeof event === "string") : [],
+  };
+}
+
 const TIMEOUT_MS = 15_000;
 
 /**
@@ -69,7 +84,7 @@ export function useBibLookup(onReply: (reply: LookupReply, explicit: boolean) =>
         });
         const data = (await response.json().catch(() => ({}))) as { ok?: boolean; athletes?: unknown; error?: unknown };
         if (response.ok && data.ok) {
-          const athletes = Array.isArray(data.athletes) ? (data.athletes as RegisteredAthlete[]) : [];
+          const athletes = Array.isArray(data.athletes) ? data.athletes.map(asAthlete) : [];
           reply = athletes.length ? { kind: "found", bib: job.bib, athletes } : { kind: "not-found", bib: job.bib };
         } else {
           reply = { kind: "error", bib: job.bib, message: typeof data.error === "string" ? data.error : "" };
