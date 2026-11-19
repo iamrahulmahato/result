@@ -83,8 +83,12 @@ let resultsCache: { at: number; startedAt: number; results: Result[]; points: Po
 let listsCache: ({ at: number } & ListsRead) | null = null;
 /** A read on its way, joined by requests that need nothing more than it brings. */
 let reading: { lists: boolean; promise: Promise<void> } | null = null;
-/** Rows this server saved in the last minute, for reads that began before the save landed. */
-let written: { at: number; result: Result }[] = [];
+/**
+ * Rows this server saved in the last minute, for reads that began before the
+ * save landed. key is the phone's key for that save, sent again with every
+ * retry of it.
+ */
+let written: { at: number; result: Result; key: string }[] = [];
 
 /** Phones refresh every 15 to 20 seconds; within this, they share one read. */
 const READ_TTL_MS = 10_000;
@@ -222,9 +226,9 @@ function store(data: SheetRead, startedAt: number) {
 }
 
 /** A row this server just saved: other phones see it on their next refresh, before the next read. */
-function remember(result: Result) {
+function remember(result: Result, key: string) {
   const now = Date.now();
-  written = [...written.filter((item) => now - item.at < WRITTEN_MS), { at: now, result }];
+  written = [...written.filter((item) => now - item.at < WRITTEN_MS), { at: now, result, key }];
   if (resultsCache && !resultsCache.results.some((row) => row.id === result.id || sameResult(row, result))) {
     resultsCache = { ...resultsCache, results: [...resultsCache.results, result] };
   }
@@ -302,9 +306,13 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
     return { result: await appendLocal({ ...base, id: `local-${timestamp}`, sheetRow }), duplicate: false };
   }
 
-  // A retry of a save this server already made.
+  // A retry of a save this server already wrote: the phone sends the same key
+  // with every try of one save. A new save of the same result (for one deleted
+  // from the sheet a moment ago) has a new key and is written.
   const now = Date.now();
-  const repeat = written.find((item) => now - item.at < WRITTEN_MS && sameResult(item.result, entry));
+  const repeat = entry.saveKey
+    ? written.find((item) => item.key === entry.saveKey && now - item.at < WRITTEN_MS)
+    : undefined;
   if (repeat) return { result: repeat.result, duplicate: true };
   const cache = resultsCache && now - resultsCache.at < CHECK_FRESH_MS ? resultsCache : null;
   if (cache && !entry.allowTaken) {
@@ -314,6 +322,17 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
   const points = cache?.points[entry.position] ?? POINTS[entry.position];
 
   if (mode === "apps-script") {
+    // Scripts before version 2 don't check the sheet themselves. When this
+    // server already has the same result, read the sheet once: if it is still
+    // there, this is a second save of it (two phones, one finisher); if it was
+    // deleted, it is written again.
+    if (cache && cache.version !== 2 && placeClash(cache.results, entry).same) {
+      const startedAt = Date.now();
+      const fresh = await readViaScript(undefined, false);
+      store(fresh, startedAt);
+      const still = placeClash(fresh.results, entry).same;
+      if (still) return { result: still, duplicate: true };
+    }
     const reply = await scriptRequest({
       action: "append",
       timestamp,
@@ -346,7 +365,7 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
       const known = cache?.results.find((item) => item.sheetRow === sheetRow && sameResult(item, entry));
       return { result: known ?? result, duplicate: true };
     }
-    remember(result);
+    remember(result, entry.saveKey ?? "");
     return { result, duplicate: false };
   }
 
@@ -362,7 +381,7 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
   ]);
   const sheetRow = rowNumberFromRange(range);
   const result: Result = { ...base, points, id: `row-${sheetRow}`, sheetRow };
-  remember(result);
+  remember(result, entry.saveKey ?? "");
   return { result, duplicate: false };
 }
 

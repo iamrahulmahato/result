@@ -208,7 +208,8 @@ async function sendOnce(item: OutboxItem): Promise<Outcome> {
     const response = await fetch("/api/results", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...item.entry, pin: currentPin(), allowTaken: item.allowTaken }),
+      // The same key on every try, so the server can tell a retry from a new save.
+      body: JSON.stringify({ ...item.entry, pin: currentPin(), allowTaken: item.allowTaken, saveKey: item.key }),
       signal: controller.signal,
     });
     const data = (await response.json().catch(() => ({}))) as {

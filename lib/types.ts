@@ -30,6 +30,8 @@ export type EntryInput = {
    * official saw the place was taken, or chose "Save anyway".
    */
   allowTaken?: boolean;
+  /** The phone's key for this save, the same on every retry, so a retry is never written twice. */
+  saveKey?: string;
 };
 
 /** The result already saved in a place someone else tried to save. */

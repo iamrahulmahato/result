@@ -15,6 +15,7 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
   const pin = cleanText(raw.pin, 20);
   const position = Number(raw.position);
   const allowTaken = raw.allowTaken === true;
+  const saveKey = typeof raw.saveKey === "string" && /^[A-Za-z0-9-]{8,64}$/.test(raw.saveKey) ? raw.saveKey : "";
 
   // Events and districts come from the LIST tab, or from the bib lookup, so
   // they are checked for shape here instead of against a fixed list.
@@ -56,6 +57,7 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
       enteredBy,
       pin,
       allowTaken,
+      saveKey,
     },
   };
 }
