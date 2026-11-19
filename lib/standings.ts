@@ -29,7 +29,28 @@ export function standings(results: Result[]): Standing[] {
   );
 }
 
-export function newestFirst(results: Result[]) {
+function squash(text: string) {
+  return text.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Text compared the way the sheet's place check compares it: case and extra spaces don't count. */
+export function sameText(a: string, b: string) {
+  return squash(a) === squash(b);
+}
+
+type Entry = Pick<Result, "event" | "position" | "athleteName" | "district">;
+
+/** The same athlete and district in the same place of the same event: one result, however often it was sent. */
+export function sameResult(a: Entry, b: Entry) {
+  return (
+    a.position === b.position &&
+    sameText(a.event, b.event) &&
+    sameText(a.athleteName, b.athleteName) &&
+    sameText(a.district, b.district)
+  );
+}
+
+export function newestFirst<T extends Result>(results: T[]): T[] {
   return [...results].sort((a, b) => {
     const ta = Date.parse(a.timestamp);
     const tb = Date.parse(b.timestamp);

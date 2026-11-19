@@ -25,6 +25,19 @@ export type EntryInput = {
   bib: string;
   enteredBy: string;
   pin?: string;
+  /**
+   * Save even if someone else already has this place in this event: the
+   * official saw the place was taken, or chose "Save anyway".
+   */
+  allowTaken?: boolean;
+};
+
+/** The result already saved in a place someone else tried to save. */
+export type TakenPlace = {
+  athleteName: string;
+  district: string;
+  enteredBy: string;
+  timestamp: string;
 };
 
 /** One athlete from the participant list, as the bib lookup returns it. */

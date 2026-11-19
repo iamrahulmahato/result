@@ -328,9 +328,9 @@ export function applySheetLists(value: unknown, statusValue: unknown) {
   if (changed) notify();
 }
 
-/** Reads the lists now, for pages that don't refresh the results. */
+/** Reads the LIST tab now, for pages that don't refresh the results (Settings, "Check the sheet again"). */
 export async function refreshLists() {
-  const response = await fetch("/api/results", { cache: "no-store" });
+  const response = await fetch("/api/results?lists=1", { cache: "no-store" });
   const data = (await response.json().catch(() => ({}))) as { lists?: unknown; listsStatus?: unknown };
   if (!response.ok) throw new Error("Could not reach the sheet.");
   applySheetLists(data.lists, data.listsStatus);

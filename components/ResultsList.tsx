@@ -1,9 +1,9 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import { FlagCheckeredIcon, ListBulletsIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import { formatWhen } from "@/lib/standings";
-import type { Result } from "@/lib/types";
+import { FlagCheckeredIcon, ListBulletsIcon, MagnifyingGlassIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { formatWhen, placeLabel } from "@/lib/standings";
+import type { ShownRow } from "@/lib/use-outbox";
 import { useReveal } from "@/lib/use-reveal";
 import { CardHeader, EmptyState, MedalBadge, SkeletonRows, button, card, cx, fieldBase } from "@/components/ui";
 
@@ -12,8 +12,15 @@ type LinkState = "live" | "local" | "down";
 /** Events shown before "Show more". Keeps the page short on phones. */
 const PAGE = 6;
 
-type Props = {
-  results: Result[];
+/** What to do with a save from this phone that didn't go through. */
+type RowActions = {
+  onRetry: (key: string) => void;
+  onSaveAnyway: (key: string) => void;
+  onRemove: (key: string) => void;
+};
+
+type Props = RowActions & {
+  results: ShownRow[];
   fresh: Set<string>;
   link: LinkState;
   updatedAt: string;
@@ -25,12 +32,12 @@ type EventGroup = {
   discipline: string;
   category: string;
   /** Newest row in the group. Its time is shown on the event heading. */
-  latest: Result;
+  latest: ShownRow;
   /** Podium order: 1st, 2nd, 3rd. */
-  rows: Result[];
+  rows: ShownRow[];
 };
 
-export function ResultsList({ results, fresh, link, updatedAt, ready }: Props) {
+export function ResultsList({ results, fresh, link, updatedAt, ready, ...actions }: Props) {
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -139,7 +146,7 @@ export function ResultsList({ results, fresh, link, updatedAt, ready }: Props) {
             {visible.map((group) => {
               const isNew = group.rows.every((row) => fresh.has(row.id));
               return (
-                <EventBlock key={group.event} group={group} fresh={fresh} isNew={isNew} />
+                <EventBlock key={group.event} group={group} fresh={fresh} isNew={isNew} actions={actions} />
               );
             })}
           </ul>
@@ -159,7 +166,17 @@ export function ResultsList({ results, fresh, link, updatedAt, ready }: Props) {
   );
 }
 
-function EventBlock({ group, fresh, isNew }: { group: EventGroup; fresh: Set<string>; isNew: boolean }) {
+function EventBlock({
+  group,
+  fresh,
+  isNew,
+  actions,
+}: {
+  group: EventGroup;
+  fresh: Set<string>;
+  isNew: boolean;
+  actions: RowActions;
+}) {
   const when = formatWhen(group.latest.timestamp);
   return (
     <li className={cx("py-4 first:pt-3 last:pb-1", isNew && "animate-rise-in")}>
@@ -184,28 +201,78 @@ function EventBlock({ group, fresh, isNew }: { group: EventGroup; fresh: Set<str
         {group.rows.map((row) => (
           // Preview ids are second-resolution timestamps, so two saves in one
           // second can share an id. The row number keeps React keys unique.
-          <ResultRow key={`${row.id}:${row.sheetRow}`} row={row} fresh={!isNew && fresh.has(row.id)} />
+          <ResultRow key={`${row.id}:${row.sheetRow}`} row={row} fresh={!isNew && fresh.has(row.id)} actions={actions} />
         ))}
       </ol>
     </li>
   );
 }
 
-function ResultRow({ row, fresh }: { row: Result; fresh: boolean }) {
+function ResultRow({ row, fresh, actions }: { row: ShownRow; fresh: boolean; actions: RowActions }) {
+  // A save from this phone that didn't go through. Rows on their way look like any other.
+  const unsent = row.pending && row.pending.status !== "sending" ? row.pending : null;
   return (
-    <li className={cx("flex items-center gap-3", fresh && "animate-rise-in")}>
-      <MedalBadge place={row.position} />
-      <div className="min-w-0 flex-1">
-        <p className="text-base font-semibold text-stone-900 wrap-anywhere">{row.athleteName}</p>
-        <p className="text-sm text-stone-500">
-          <span className="font-medium text-stone-700">{row.district}</span>
-          {row.bib ? <> · Bib {row.bib}</> : null}
+    <li className={cx("flex flex-col gap-2", fresh && "animate-rise-in")}>
+      <div className="flex items-center gap-3">
+        <MedalBadge place={row.position} />
+        <div className="min-w-0 flex-1">
+          <p className="text-base font-semibold text-stone-900 wrap-anywhere">{row.athleteName}</p>
+          <p className="text-sm text-stone-500">
+            <span className="font-medium text-stone-700">{row.district}</span>
+            {row.bib ? <> · Bib {row.bib}</> : null}
+          </p>
+        </div>
+        <p className={cx("shrink-0 text-right", unsent && "text-stone-400 line-through")}>
+          <span className={cx("block text-lg/6 font-semibold tabular-nums", unsent ? "text-stone-400" : "text-stone-900")}>
+            +{row.points}
+          </span>
+          <span className="block text-xs text-stone-500">{row.points === 1 ? "pt" : "pts"}</span>
         </p>
       </div>
-      <p className="shrink-0 text-right">
-        <span className="block text-lg/6 font-semibold text-stone-900 tabular-nums">+{row.points}</span>
-        <span className="block text-xs text-stone-500">{row.points === 1 ? "pt" : "pts"}</span>
-      </p>
+      {unsent ? (
+        <div className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-900 ring-1 ring-red-200 sm:ml-13">
+          <p className="flex items-start gap-2 font-medium">
+            <WarningCircleIcon weight="fill" className="mt-0.5 size-4 shrink-0 text-red-600" />
+            <span className="min-w-0">
+              {unsent.status === "taken" && unsent.taken
+                ? `Not saved: ${placeLabel(row.position)} is taken by ${unsent.taken.athleteName}`
+                : "Not saved"}
+              {unsent.status === "failed" && unsent.error ? (
+                <span className="font-normal text-red-800"> · {unsent.error}</span>
+              ) : null}
+            </span>
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {unsent.status === "taken" ? (
+              <button
+                type="button"
+                onClick={() => actions.onSaveAnyway(unsent.key)}
+                aria-label={`Save anyway: ${row.athleteName}`}
+                className={cx(button("secondary", "sm"), "bg-white")}
+              >
+                Save anyway
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => actions.onRetry(unsent.key)}
+                aria-label={`Retry saving ${row.athleteName}`}
+                className={cx(button("secondary", "sm"), "bg-white")}
+              >
+                Retry
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => actions.onRemove(unsent.key)}
+              aria-label={`Remove ${row.athleteName}`}
+              className={cx(button("secondary", "sm"), "bg-white")}
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+      ) : null}
     </li>
   );
 }
@@ -214,7 +281,7 @@ function ResultRow({ row, fresh }: { row: Result; fresh: boolean }) {
  * Groups rows by event. Input is newest first, so groups come out in order of
  * their latest save, and each group's first row is its newest.
  */
-function groupByEvent(rows: Result[]): EventGroup[] {
+function groupByEvent(rows: ShownRow[]): EventGroup[] {
   const groups = new Map<string, EventGroup>();
   for (const row of rows) {
     let group = groups.get(row.event);

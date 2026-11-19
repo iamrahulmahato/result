@@ -14,8 +14,9 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
   const enteredBy = cleanText(raw.enteredBy, 60);
   const pin = cleanText(raw.pin, 20);
   const position = Number(raw.position);
+  const allowTaken = raw.allowTaken === true;
 
-  // Events and districts come from lists each phone can edit in Settings, so
+  // Events and districts come from the LIST tab, or from the bib lookup, so
   // they are checked for shape here instead of against a fixed list.
   if (!event) {
     return { ok: false, error: "Choose an event." };
@@ -54,6 +55,7 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
       bib,
       enteredBy,
       pin,
+      allowTaken,
     },
   };
 }

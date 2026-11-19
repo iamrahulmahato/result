@@ -12,13 +12,26 @@ import { Callout, ICON_DEFAULTS } from "@/components/ui";
 import { POINTS } from "@/lib/catalog";
 import { applySheetLists } from "@/lib/form-options";
 import { parsePointTable, sameTable, type PointTable } from "@/lib/points";
-import { newestFirst, standings } from "@/lib/standings";
+import { newestFirst, sameResult, standings } from "@/lib/standings";
 import type { EntryInput, Mode, Result } from "@/lib/types";
+import { useOutbox, type OutboxItem, type ShownRow } from "@/lib/use-outbox";
 
-const POLL_MS = 12000;
+/** Each phone refreshes the results every 15 to 20 seconds, at its own moment, so they don't all ask at once. */
+const POLL_MS = 15_000;
+const POLL_SPREAD_MS = 5_000;
+/** Coming back to the page refreshes straight away, unless it just did. */
+const VISIBLE_GAP_MS = 5_000;
+/** The form's dropdowns (the LIST tab) come with the first refresh and then every 5 minutes. */
+const LISTS_EVERY_MS = 5 * 60_000;
+/** A row this phone saved shows until the server's list has it, for this long at most. */
+const KEEP_SAVED_MS = 2 * 60_000;
+
+/** A row the sheet confirmed for this phone, until the server's list has it. key is the save's outbox key. */
+type Confirmed = { row: Result; key: string; at: number };
 
 export function ResultsDesk() {
-  const [results, setResults] = useState<Result[]>([]);
+  const [serverRows, setServerRows] = useState<Result[]>([]);
+  const [confirmed, setConfirmed] = useState<Confirmed[]>([]);
   // Points for 1st, 2nd and 3rd, from the sheet's Config tab when connected.
   const [points, setPoints] = useState<PointTable>(POINTS);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -34,22 +47,52 @@ export function ResultsDesk() {
   const [seenKey, setSeenKey] = useState<string | null>(null);
   const [armed, setArmed] = useState(false);
   const generation = useRef(0);
-  const idKey = results.map((row) => row.id).join("\n");
+  const listsAt = useRef(0);
+  const lastLoad = useRef(0);
+  const warmed = useRef(false);
+  /** Server row id → the save it came from on this phone, so a confirmed row doesn't animate in twice. */
+  const origin = useRef(new Map<string, string>());
 
+  const outbox = useOutbox({
+    onSaved: (item, result) => {
+      setConfirmed((current) => [...current.filter((entry) => entry.row.id !== result.id), { row: result, key: item.key, at: Date.now() }]);
+    },
+  });
+  const { reconcile } = outbox;
+
+  const rows = useMemo(() => {
+    const kept = confirmed
+      .filter((entry) => !serverRows.some((row) => row.id === entry.row.id || sameResult(row, entry.row)))
+      .map((entry): ShownRow => entry.row);
+    const unsent = outbox.items.map((item) => outboxRow(item, points));
+    return newestFirst<ShownRow>([...unsent, ...kept, ...serverRows]);
+  }, [serverRows, confirmed, outbox.items, points]);
+  /** Rows that count: saved, or on their way. Saves that failed or found the place taken don't. */
+  const counted = useMemo(() => rows.filter((row) => !row.pending || row.pending.status === "sending"), [rows]);
+
+  // Rows that arrived since the last render get a short entrance. A save keeps one identity from tap to sheet.
+  const identity = (row: ShownRow) => {
+    if (row.pending) return `save:${row.pending.key}`;
+    const key = confirmed.find((entry) => entry.row.id === row.id)?.key ?? origin.current.get(row.id);
+    return key ? `save:${key}` : row.id;
+  };
+  const idKey = rows.map(identity).join("\n");
   if (idKey !== seenKey) {
     const previous = seenKey;
     setSeenKey(idKey);
     if (armed && previous !== null) {
       const known = new Set(previous.split("\n").filter(Boolean));
-      const arrived = idKey.split("\n").filter((id) => id && !known.has(id));
-      if (arrived.length) setFresh(new Set(arrived));
+      const arrived = new Set(rows.filter((row) => !known.has(identity(row))).map((row) => row.id));
+      if (arrived.size) setFresh(arrived);
     }
   }
 
   const load = useCallback(async () => {
     const stamp = generation.current;
+    const withLists = Date.now() - listsAt.current >= LISTS_EVERY_MS;
+    lastLoad.current = Date.now();
     try {
-      const response = await fetch("/api/results", { cache: "no-store" });
+      const response = await fetch(withLists ? "/api/results?lists=1" : "/api/results", { cache: "no-store" });
       const data = (await response.json()) as {
         ok?: boolean;
         mode?: Mode;
@@ -70,18 +113,38 @@ export function ResultsDesk() {
         return false;
       }
       const server = newestFirst(data.results ?? []);
-      setResults((current) => keepRecentExtras(current, server));
+      setServerRows(server);
+      setConfirmed((current) => {
+        const now = Date.now();
+        return current.filter((entry) => {
+          const match = server.find((row) => row.id === entry.row.id || sameResult(row, entry.row));
+          if (match) origin.current.set(match.id, entry.key);
+          return !match && now - entry.at < KEEP_SAVED_MS;
+        });
+      });
+      // Saves that reached the sheet after all, or were sent before a reload.
+      reconcile(server);
       const table = parsePointTable(data.points);
       setPoints((current) => (sameTable(current, table) ? current : table));
       setMode(data.mode ?? null);
       setPinRequired(Boolean(data.pinRequired));
       setBibLookup(data.bibLookup !== false);
-      // The form's dropdowns follow the LIST tab on every refresh.
-      applySheetLists(data.lists, data.listsStatus);
+      if (withLists && data.listsStatus !== undefined) {
+        // The form's dropdowns from the LIST tab.
+        applySheetLists(data.lists, data.listsStatus);
+        listsAt.current = Date.now();
+      }
       setUpdatedAt(data.updatedAt ?? new Date().toISOString());
       setLink(data.mode === "local" ? "local" : "live");
       setBanner("");
       setReady(true);
+      if (!warmed.current && data.bibLookup !== false) {
+        // Has the server read the participant list now, so the first Find is quick.
+        warmed.current = true;
+        void fetch("/api/participants?warm=1", { cache: "no-store" })
+          .then((response) => response.text())
+          .catch(() => {});
+      }
       return true;
     } catch {
       if (stamp !== generation.current) return false;
@@ -90,26 +153,31 @@ export function ResultsDesk() {
       setReady(true);
       return false;
     }
-  }, []);
+  }, [reconcile]);
 
   useEffect(() => {
     let timer = 0;
-    const start = () => {
-      timer = window.setInterval(() => {
-        if (!document.hidden) void load();
-      }, POLL_MS);
+    let stopped = false;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      if (!stopped && !document.hidden) timer = window.setTimeout(tick, POLL_MS + Math.random() * POLL_SPREAD_MS);
     };
-    void load();
-    start();
-    const onVisible = () => {
-      window.clearInterval(timer);
+    async function tick() {
       if (document.hidden) return;
-      void load();
-      start();
+      await load();
+      schedule();
+    }
+    void tick();
+    const onVisible = () => {
+      window.clearTimeout(timer);
+      if (document.hidden) return;
+      if (Date.now() - lastLoad.current < VISIBLE_GAP_MS) schedule();
+      else void tick();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
-      window.clearInterval(timer);
+      stopped = true;
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
@@ -137,27 +205,15 @@ export function ResultsDesk() {
     setRetrying(false);
   }
 
-  async function save(entry: EntryInput) {
-    const response = await fetch("/api/results", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(entry),
-    });
-    const data = (await response.json()) as { ok?: boolean; error?: string; result?: Result };
-    if (!response.ok || !data.result) {
-      throw new Error(data.error || "Could not save that result.");
-    }
-    const saved = data.result;
-    generation.current += 1;
-    setResults((current) => newestFirst([saved, ...current.filter((row) => row.id !== saved.id)]));
-    setLink(mode === "local" ? "local" : "live");
-    setBanner("");
-    void load();
+  /** Save tapped: the result is in the list now; the sheet gets it in the background. */
+  function save(entry: EntryInput, allowTaken: boolean) {
+    return outbox.add(entry, allowTaken);
   }
 
-  const table = useMemo(() => standings(results), [results]);
+  const table = useMemo(() => standings(counted), [counted]);
   const onSheet = mode === "service-account" || mode === "apps-script";
   const hasNotices = Boolean(banner) || mode === "local" || mode === "unconfigured";
+  const actions = { onRetry: outbox.retry, onSaveAnyway: outbox.saveAnyway, onRemove: outbox.remove };
 
   return (
     <IconContext.Provider value={ICON_DEFAULTS}>
@@ -174,7 +230,7 @@ export function ResultsDesk() {
               {banner ? (
                 <Callout tone="error" size="lg" role="alert">
                   <p className="font-medium">{banner}</p>
-                  <p className="mt-1 text-red-800">The page keeps trying every few seconds.</p>
+                  <p className="mt-1 text-red-800">The page tries again every 15 to 20 seconds.</p>
                   <button
                     type="button"
                     onClick={retry}
@@ -188,10 +244,11 @@ export function ResultsDesk() {
               ) : null}
               {mode === "local" ? (
                 <SheetConnect
-                  waiting={results}
+                  waiting={serverRows}
                   onConnected={(next) => {
                     generation.current += 1;
-                    setResults(newestFirst(next));
+                    setServerRows(newestFirst(next));
+                    setConfirmed([]);
                     setMode("apps-script");
                     setLink("live");
                     setBanner("");
@@ -208,29 +265,45 @@ export function ResultsDesk() {
           ) : null}
 
           <EntryForm
-            results={results}
+            results={counted}
             points={points}
             mode={mode}
             ready={ready}
             pinRequired={pinRequired}
             lookupEnabled={bibLookup}
+            outbox={outbox.items}
+            wasSaved={outbox.wasSaved}
             onSubmit={save}
+            {...actions}
           />
 
           <div className="flex flex-col gap-4 sm:gap-6">
-            <ResultsList results={results} fresh={fresh} link={link} updatedAt={updatedAt} ready={ready} />
+            <ResultsList results={rows} fresh={fresh} link={link} updatedAt={updatedAt} ready={ready} {...actions} />
             <Leaderboard rows={table} points={points} ready={ready} />
           </div>
         </main>
 
         {onSheet ? (
           <p className="mt-8 text-center text-sm text-stone-500">
-            Everyone on this page sees the same list. It refreshes every few seconds.
+            Everyone on this page sees the same list. It refreshes every 15 to 20 seconds.
           </p>
         ) : null}
       </div>
     </IconContext.Provider>
   );
+}
+
+/** An unsent save, shown in the list as if it were in the sheet (marked when it didn't go through). */
+function outboxRow(item: OutboxItem, points: PointTable): ShownRow {
+  return {
+    ...item.entry,
+    id: `save-${item.key}`,
+    // After every sheet row with the same time.
+    sheetRow: Number.MAX_SAFE_INTEGER,
+    timestamp: item.createdAt,
+    points: points[item.entry.position],
+    pending: item,
+  };
 }
 
 function Masthead() {
@@ -265,15 +338,4 @@ function Masthead() {
       </p>
     </header>
   );
-}
-
-function keepRecentExtras(current: Result[], server: Result[]) {
-  const seen = new Set(server.map((row) => row.id));
-  const now = Date.now();
-  const extras = current.filter((row) => {
-    if (seen.has(row.id)) return false;
-    const time = Date.parse(row.timestamp);
-    return !Number.isNaN(time) && now - time < 60_000;
-  });
-  return newestFirst([...extras, ...server]);
 }

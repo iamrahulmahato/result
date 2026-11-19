@@ -28,15 +28,32 @@ function asAthlete(value: unknown): RegisteredAthlete {
 const TIMEOUT_MS = 15_000;
 
 /**
+ * Answers kept on this phone until the page is reloaded: a bib that was found
+ * for 5 minutes, one that wasn't for 30 seconds (it may be added to the list).
+ */
+const memo = new Map<string, { at: number; reply: LookupReply }>();
+const FOUND_MS = 5 * 60_000;
+const MISSING_MS = 30_000;
+
+function remembered(bib: string) {
+  const hit = memo.get(bib);
+  if (!hit) return null;
+  return Date.now() - hit.at < (hit.reply.kind === "found" ? FOUND_MS : MISSING_MS) ? hit.reply : null;
+}
+
+/**
  * Looks bibs up in the participant list, one at a time. A newer lookup or
  * cancel() drops the reply of an older one, so a slow answer never fills the
- * form for a bib that has since changed.
+ * form for a bib that has since changed. A bib looked up recently is answered
+ * from this phone, without asking the server.
  */
 export function useBibLookup(onReply: (reply: LookupReply, explicit: boolean) => void) {
   const replyRef = useRef(onReply);
   const active = useRef<Request | null>(null);
   /** The bib whose reply was handed over last, until cancel() or the next lookup. */
   const settled = useRef<string | null>(null);
+  /** A remembered answer about to be handed over; cancel() or a newer lookup drops it. */
+  const quick = useRef<{ bib: string; explicit: boolean } | null>(null);
 
   // The reply is handed to the latest render's handler, which sees the latest form values.
   useLayoutEffect(() => {
@@ -49,6 +66,7 @@ export function useBibLookup(onReply: (reply: LookupReply, explicit: boolean) =>
     active.current?.controller.abort();
     active.current = null;
     settled.current = null;
+    quick.current = null;
   }, []);
 
   /**
@@ -58,16 +76,31 @@ export function useBibLookup(onReply: (reply: LookupReply, explicit: boolean) =>
    * tap on Find.
    */
   const find = useCallback((bib: string, explicit: boolean) => {
-    const current = active.current;
+    const current = active.current ?? quick.current;
     if (current && current.bib === bib) {
       if (explicit) current.explicit = true;
       return false;
     }
     if (!explicit && settled.current === bib) return false;
-    current?.controller.abort();
+    active.current?.controller.abort();
+    active.current = null;
+    settled.current = null;
+    const known = remembered(bib);
+    if (known) {
+      // Handed over after the caller has shown "Looking up…", in the same frame, so nothing flickers.
+      const ticket = { bib, explicit };
+      quick.current = ticket;
+      queueMicrotask(() => {
+        if (quick.current !== ticket) return;
+        quick.current = null;
+        settled.current = bib;
+        replyRef.current(known, ticket.explicit);
+      });
+      return true;
+    }
+    quick.current = null;
     const request: Request = { bib, explicit, controller: new AbortController(), timedOut: false };
     active.current = request;
-    settled.current = null;
     void run(request);
     return true;
 
@@ -100,6 +133,7 @@ export function useBibLookup(onReply: (reply: LookupReply, explicit: boolean) =>
       } finally {
         window.clearTimeout(timer);
       }
+      if (reply.kind !== "error") memo.set(job.bib, { at: Date.now(), reply });
       if (active.current !== job) return;
       active.current = null;
       settled.current = job.bib;

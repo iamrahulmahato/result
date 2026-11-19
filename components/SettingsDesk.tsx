@@ -325,7 +325,10 @@ function ListsView({ focusOnOpen }: { focusOnOpen: boolean }) {
         <ul className="mt-4 flex list-disc flex-col gap-1 pl-5 text-sm text-stone-600 marker:text-stone-400">
           <li>To add an option, type it in the first empty cell of its column.</li>
           <li>To remove one, clear its cell. Empty cells are skipped.</li>
-          <li>Phones pick up the change within about 20 seconds. Results already saved keep their names.</li>
+          <li>
+            Phones pick up the change within 5 minutes, or straight away when the page is reloaded. Results already
+            saved keep their names.
+          </li>
         </ul>
       </section>
 

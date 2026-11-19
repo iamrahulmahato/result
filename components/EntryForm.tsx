@@ -35,6 +35,7 @@ import { placeLabel } from "@/lib/standings";
 import { FORMULA_RULE, looksLikeFormula } from "@/lib/text";
 import type { EntryInput, Mode, Position, RegisteredAthlete, Result } from "@/lib/types";
 import { useBibLookup, type LookupReply } from "@/lib/use-bib-lookup";
+import type { OutboxItem } from "@/lib/use-outbox";
 import {
   Callout,
   CardHeader,
@@ -69,12 +70,37 @@ type Props = {
   pinRequired: boolean;
   /** Shows Find next to the bib, which fills the athlete in from the participant list. */
   lookupEnabled: boolean;
-  onSubmit: (entry: EntryInput) => Promise<void>;
+  /** This phone's saves that the sheet hasn't confirmed yet. */
+  outbox: OutboxItem[];
+  /** Whether the sheet has the save with this key. */
+  wasSaved: (key: string) => boolean;
+  /**
+   * Queues a save and returns its key. It doesn't wait for the sheet.
+   * allowTaken: the official could see the place was already taken.
+   */
+  onSubmit: (entry: EntryInput, allowTaken: boolean) => string;
+  onRetry: (key: string) => void;
+  onSaveAnyway: (key: string) => void;
+  onRemove: (key: string) => void;
 };
 
-type Confirmation = { tone: "success" | "warning"; title: string; detail: string };
+/** The last result saved from this form, for the message under the button. */
+type Confirmation = { key: string; name: string; detail: string };
 
-export function EntryForm({ results, points, mode, ready, pinRequired, lookupEnabled, onSubmit }: Props) {
+export function EntryForm({
+  results,
+  points,
+  mode,
+  ready,
+  pinRequired,
+  lookupEnabled,
+  outbox,
+  wasSaved,
+  onSubmit,
+  onRetry,
+  onSaveAnyway,
+  onRemove,
+}: Props) {
   const options = useFormOptions();
   const listsInfo = useListsInfo();
   const [eventId, setEventId] = useState(DEFAULT_OPTIONS.events[0].id);
@@ -87,9 +113,9 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   const [enteredBy, setEnteredBy] = useState("");
   const [pin, setPin] = useState("");
   const [hydrated, setHydrated] = useState(false);
-  const [phase, setPhase] = useState<"idle" | "saving" | "saved">("idle");
+  /** "saved": the sheet just confirmed the last save, shown on the button for a moment. */
+  const [phase, setPhase] = useState<"idle" | "saved">("idle");
   const [attempted, setAttempted] = useState(false);
-  const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [confirmKey, setConfirmKey] = useState(0);
   const [stuck, setStuck] = useState(false);
@@ -150,8 +176,17 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
   const podiumDone = taken.size === PLACES.length;
   const onSheet = mode === "service-account" || mode === "apps-script";
   const blocked = !ready || mode === "unconfigured";
-  const busy = phase === "saving";
-  const saved = phase === "saved";
+  // Nothing typed for the next result yet. The button then shows how the last save is doing.
+  const pristine = !athleteName.trim() && !bib.trim() && !district;
+  const sending = outbox.some((item) => item.status === "sending");
+  const showSaving = sending && pristine;
+  const saved = phase === "saved" && pristine;
+  const confirmItem = confirm ? outbox.find((item) => item.key === confirm.key) : undefined;
+  /** How the last save from this form is doing: sending, failed, taken, saved, or gone (removed). */
+  const confirmState = !confirm ? null : confirmItem ? confirmItem.status : wasSaved(confirm.key) ? "saved" : "gone";
+  // The newest save that didn't go through. Others are marked in the results list.
+  const unsent = outbox.filter((item) => item.status !== "sending");
+  const problem = unsent.at(-1) ?? null;
 
   const trimmedName = athleteName.trim();
   const trimmedBib = bib.trim();
@@ -220,6 +255,17 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
       if (savedTimer.current) window.clearTimeout(savedTimer.current);
     };
   }, []);
+
+  // The sheet confirmed the last save: "Saved" on the button for a moment, if nothing new is typed yet.
+  const lastConfirmState = useRef<string | null>(null);
+  useEffect(() => {
+    const before = lastConfirmState.current;
+    lastConfirmState.current = confirmState;
+    if (before !== "sending" || confirmState !== "saved") return;
+    setPhase("saved");
+    if (savedTimer.current) window.clearTimeout(savedTimer.current);
+    savedTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
+  }, [confirmState]);
 
   // The save bar pins to the bottom of the screen while the form runs past it.
   // It only shows its lifted edge while it is actually pinned.
@@ -473,18 +519,24 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     return null;
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  /**
+   * Save: the result goes into the list and the points at once, and to the
+   * sheet in the background. The form is ready for the next finisher straight
+   * away; the event, category and age group stay.
+   */
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (blocked || busy) return;
+    if (blocked) return;
+    // A second tap right after Save, with nothing new typed: that result is already on its way.
+    if (showSaving || saved) return;
     if (!valid) {
       setAttempted(true);
       firstProblemField()?.focus();
       return;
     }
-    setError("");
-    setPhase("saving");
-    try {
-      await onSubmit({
+    // With the "already saved" warning showing, the official chose to save this place anyway.
+    const key = onSubmit(
+      {
         event: eventLabel,
         position,
         athleteName: trimmedName,
@@ -492,39 +544,26 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
         bib: trimmedBib,
         enteredBy: activeOfficial,
         pin,
-      });
-      const onSheetNow = mode === "service-account" || mode === "apps-script";
-      setConfirm(
-        onSheetNow
-          ? {
-              tone: "success",
-              title: "Saved to the sheet",
-              detail: `${trimmedName} · ${placeLabel(position)} · ${activeDistrict} · ${pointsLabel(points[position])}`,
-            }
-          : {
-              tone: "warning",
-              title: "Saved on this computer only",
-              detail: `${trimmedName} is not in the Google Sheet yet.`,
-            },
-      );
-      setConfirmKey((key) => key + 1);
-      setAthleteName("");
-      setBib("");
-      setDistrict("");
-      bibLookup.cancel();
-      setLookup({ kind: "idle" });
-      autoFilled.current = {};
-      setAttempted(false);
-      setPosition((place) => (place === 3 ? 1 : ((place + 1) as Position)));
-      setPhase("saved");
-      if (savedTimer.current) window.clearTimeout(savedTimer.current);
-      savedTimer.current = window.setTimeout(() => setPhase("idle"), 1400);
-      // The next finisher starts from the bib when it can fill in the rest.
-      (lookupEnabled ? bibRef : nameRef).current?.focus();
-    } catch (caught) {
-      setPhase("idle");
-      setError(caught instanceof Error ? caught.message : "Could not save that result.");
-    }
+      },
+      Boolean(existing),
+    );
+    setConfirm({
+      key,
+      name: trimmedName,
+      detail: `${trimmedName} · ${placeLabel(position)} · ${activeDistrict} · ${pointsLabel(points[position])}`,
+    });
+    setConfirmKey((count) => count + 1);
+    setAthleteName("");
+    setBib("");
+    setDistrict("");
+    bibLookup.cancel();
+    setLookup({ kind: "idle" });
+    autoFilled.current = {};
+    setAttempted(false);
+    setPosition((place) => (place === 3 ? 1 : ((place + 1) as Position)));
+    setPhase("idle");
+    // The next finisher starts from the bib when it can fill in the rest.
+    (lookupEnabled ? bibRef : nameRef).current?.focus();
   }
 
   // Enter on a phone keyboard moves to the next missing field instead of
@@ -541,10 +580,11 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
     next.focus();
   }
 
+  // The button only shows "Saving…" until something is typed for the next result; then it saves that one.
   let buttonLabel: ReactNode;
   if (!ready) buttonLabel = "Loading…";
   else if (mode === "unconfigured") buttonLabel = "Sheet not connected";
-  else if (busy) buttonLabel = <>Saving<SavingDots /></>;
+  else if (showSaving) buttonLabel = <>Saving<SavingDots /></>;
   else if (saved)
     buttonLabel = (
       <>
@@ -553,6 +593,10 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
       </>
     );
   else buttonLabel = `Save ${placeLabel(position)} place`;
+
+  let confirmTitle = "";
+  if (confirmState === "sending") confirmTitle = "Added to results";
+  else if (confirmState === "saved") confirmTitle = onSheet ? "Saved to the sheet" : "Saved on this computer only";
 
   const description =
     mode === "local"
@@ -869,30 +913,41 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
           )}
         />
         <div role="status" aria-live="polite">
-          {confirm ? (
-            <Callout key={confirmKey} tone={confirm.tone} className="animate-enter">
-              <p className="font-medium">{confirm.title}</p>
-              <p className="mt-1 wrap-anywhere">{confirm.detail}</p>
+          {confirm && confirmTitle && !problem ? (
+            <Callout
+              key={confirmKey}
+              tone={confirmState === "saved" && !onSheet ? "warning" : "success"}
+              className="animate-enter"
+            >
+              <p className="font-medium">{confirmTitle}</p>
+              <p className="mt-1 wrap-anywhere">
+                {confirmState === "saved" && !onSheet ? `${confirm.name} is not in the Google Sheet yet.` : confirm.detail}
+              </p>
             </Callout>
           ) : null}
         </div>
-        {error ? (
-          <Callout tone="error" role="alert" className="animate-enter">
-            {error}
-          </Callout>
+        {problem ? (
+          <UnsentCallout
+            key={problem.key}
+            item={problem}
+            others={unsent.length - 1}
+            onRetry={onRetry}
+            onSaveAnyway={onSaveAnyway}
+            onRemove={onRemove}
+          />
         ) : null}
         <button
           ref={submitRef}
           type="submit"
           disabled={blocked}
-          aria-busy={busy || undefined}
-          className={cx(button("primary"), "w-full", busy && "cursor-wait")}
+          aria-busy={showSaving || undefined}
+          className={cx(button("primary"), "w-full")}
         >
           <span
             aria-hidden="true"
             className={cx(
               "absolute inset-0 bg-emerald-700 transition-opacity",
-              saved && onSheet ? "opacity-100" : "opacity-0",
+              saved && !showSaving && onSheet ? "opacity-100" : "opacity-0",
             )}
           />
           <span className="relative flex items-center gap-2">{buttonLabel}</span>
@@ -901,6 +956,74 @@ export function EntryForm({ results, points, mode, ready, pinRequired, lookupEna
       <div ref={actionEnd} aria-hidden="true" />
       <p className="text-sm text-stone-500">The event stays. Place steps on to the next finisher.</p>
     </form>
+  );
+}
+
+type UnsentProps = {
+  item: OutboxItem;
+  /** How many other saves from this phone didn't go through. */
+  others: number;
+  onRetry: (key: string) => void;
+  onSaveAnyway: (key: string) => void;
+  onRemove: (key: string) => void;
+};
+
+/** A save the sheet didn't take: why, and what to do. The same row is marked in the results list. */
+function UnsentCallout({ item, others, onRetry, onSaveAnyway, onRemove }: UnsentProps) {
+  const { athleteName, district, event, position } = item.entry;
+  const place = placeLabel(position);
+  const taken = item.status === "taken" ? item.taken : null;
+  return (
+    <Callout tone={taken ? "warning" : "error"} role="alert" className="animate-enter">
+      <p className="font-medium">{taken ? `${place} place is already taken` : "Not saved to the sheet"}</p>
+      <p className="mt-1 wrap-anywhere">
+        {taken ? (
+          <>
+            {taken.athleteName} ({taken.district}) is already saved as {place} in {event}. {athleteName} wasn&apos;t
+            saved.
+          </>
+        ) : (
+          <>
+            {athleteName} · {place} · {district}. {item.error || "The sheet didn't answer."}
+          </>
+        )}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {taken ? (
+          <button
+            type="button"
+            onClick={() => onSaveAnyway(item.key)}
+            aria-label={`Save anyway: ${athleteName}`}
+            className={cx(button("secondary", "sm"), "bg-white")}
+          >
+            Save anyway
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onRetry(item.key)}
+            aria-label={`Retry saving ${athleteName}`}
+            className={cx(button("secondary", "sm"), "bg-white")}
+          >
+            Retry
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onRemove(item.key)}
+          aria-label={`Remove ${athleteName}`}
+          className={cx(button("secondary", "sm"), "bg-white")}
+        >
+          Remove
+        </button>
+      </div>
+      {others > 0 ? (
+        <p className="mt-2">
+          {others === 1 ? "1 more result isn't saved." : `${others} more results aren't saved.`} They&apos;re marked in
+          Results.
+        </p>
+      ) : null}
+    </Callout>
   );
 }
 

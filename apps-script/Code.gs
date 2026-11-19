@@ -24,7 +24,15 @@
  * The LIST tab (a tab named List or Lists also works) holds the form's
  * dropdowns: Events (A), Age Groups (B), Districts (C), Entered By (D) and
  * Categories (E), with headings in row 1. The script sends the tab as shown in
- * the sheet; the website reads it.
+ * the sheet; the website reads it. The website asks for it every few minutes
+ * and on page load (lists=0 skips it otherwise).
+ *
+ * Two phones, one place
+ * When the website asks for it (check=1), a save looks at the rows already in
+ * the Results tab for that event and place, inside the lock, so it sees every
+ * save that came first. The same athlete and district again adds no second
+ * row. Someone else in that place is sent back as "taken" and nothing is
+ * written, unless the official chose to save anyway (allowTaken=1).
  *
  * After changing this script: Deploy → Manage deployments → Edit (pencil) →
  * Version: New version → Deploy. Saving alone does not update the web app.
@@ -33,6 +41,9 @@
 const SHEET_ID = "1Sn3g0cJP90ToVHRrmufkuRYNJlgw_XMIbFASMIDIZGo";
 const SECRET = "";
 const DEFAULT_POINTS = { 1: 5, 2: 3, 3: 1 };
+// Sent with every reply, so the website can tell which version is deployed.
+// 2: place check, row numbers in save replies, lists=0.
+const API_VERSION = 2;
 // Note on the Points header. Once it is there, results saved before this
 // version have been switched to the Config formula, and that never runs again.
 const POINTS_NOTE =
@@ -94,14 +105,18 @@ function doGet(e) {
   }).filter(function (row) {
     return row.event && row.athleteName && row.district && row.position >= 1 && row.position <= 3;
   });
-  // A problem in the LIST tab must never stop the results from loading.
-  var lists = null;
-  try {
-    lists = readLists_(ss);
-  } catch (error) {
-    lists = null;
+  var reply = { ok: true, version: API_VERSION, points: readPoints_(ss), results: results };
+  if (params.lists !== "0") {
+    // A problem in the LIST tab must never stop the results from loading.
+    var lists = null;
+    try {
+      lists = readLists_(ss);
+    } catch (error) {
+      lists = null;
+    }
+    reply.lists = lists;
   }
-  return json_({ ok: true, points: readPoints_(ss), lists: lists, results: results });
+  return json_(reply);
 }
 
 function doPost(e) {
@@ -127,12 +142,27 @@ function append_(body) {
     if (texts.some(function (value) { return /^[=+\-@]/.test(String(value)); })) {
       return json_({ ok: false, error: "Entries can't start with =, +, - or @" });
     }
+    var checkPlace = flag_(body.check);
+    var allowTaken = flag_(body.allowTaken);
     var lock = LockService.getScriptLock();
     lock.waitLock(10000);
     try {
       var sh = sheet_();
       upgradePointCells_(sh);
-      var row = nextRow_(sh);
+      var rows = resultRows_(sh);
+      if (checkPlace) {
+        var clash = placeClash_(rows, body.event, position, body.athleteName, body.district);
+        if (clash.same) return json_({ ok: true, version: API_VERSION, duplicate: true, row: clash.same.row });
+        if (clash.other && !allowTaken) {
+          return json_({
+            ok: false,
+            version: API_VERSION,
+            error: "That place in this event is already saved for " + clash.other.athleteName + ".",
+            taken: clash.other,
+          });
+        }
+      }
+      var row = nextRowIn_(rows);
       if (row > sh.getMaxRows()) sh.insertRowsAfter(sh.getMaxRows(), row - sh.getMaxRows());
       sh.getRange(row, 1, 1, 8).setValues([[
         body.timestamp || new Date().toISOString(),
@@ -146,13 +176,55 @@ function append_(body) {
       ]]);
       // Commit before releasing the lock so the next save sees this row.
       SpreadsheetApp.flush();
+      return json_({ ok: true, version: API_VERSION, row: row });
     } finally {
       lock.releaseLock();
     }
-    return json_({ ok: true });
   } catch (error) {
     return json_({ ok: false, error: String(error) });
   }
+}
+
+function flag_(value) {
+  return value === true || value === "1" || value === "true";
+}
+
+/** Every row under the header, columns A to H (Timestamp to Entered By). */
+function resultRows_(sh) {
+  var last = sh.getLastRow();
+  return last >= 2 ? sh.getRange(2, 1, last - 1, 8).getValues() : [];
+}
+
+/**
+ * What the Results tab already has for this event and place: the same athlete
+ * (same name and district), or someone else. Text is compared without case
+ * or extra spaces.
+ */
+function placeClash_(rows, event, position, athleteName, district) {
+  var clash = { same: null, other: null };
+  var key = same_(event);
+  for (var i = 0; i < rows.length; i += 1) {
+    var cells = rows[i];
+    if (isBlankRow_(cells) || same_(cells[1]) !== key || positionOf_(cells[2]) !== position) continue;
+    if (same_(cells[3]) === same_(athleteName) && same_(cells[4]) === same_(district)) {
+      clash.same = { row: i + 2 };
+      return clash;
+    }
+    if (!clash.other) {
+      clash.other = {
+        row: i + 2,
+        timestamp: cells[0] instanceof Date ? cells[0].toISOString() : String(cells[0] || ""),
+        athleteName: String(cells[3] || ""),
+        district: String(cells[4] || ""),
+        enteredBy: String(cells[7] || ""),
+      };
+    }
+  }
+  return clash;
+}
+
+function same_(value) {
+  return String(value == null ? "" : value).replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 /**
@@ -244,10 +316,7 @@ function positionOf_(value) {
  * other content further down the tab and put the result hundreds of rows below
  * the visible data.
  */
-function nextRow_(sh) {
-  var last = sh.getLastRow();
-  if (last < 2) return 2;
-  var rows = sh.getRange(2, 1, last - 1, 5).getValues();
+function nextRowIn_(rows) {
   var count = rows.length;
   while (count > 0 && isBlankRow_(rows[count - 1])) count -= 1;
   return count + 2;

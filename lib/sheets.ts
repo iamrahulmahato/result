@@ -4,21 +4,32 @@ import { savedScriptUrl, rememberScriptUrl } from "@/lib/connection";
 import { appendLocal, clearLocal, readLocal } from "@/lib/local-store";
 import { listsFromGrid, type ListsStatus, type SheetLists } from "@/lib/lists";
 import { parsePointTable, type PointTable } from "@/lib/points";
-import type { EntryInput, Mode, Result } from "@/lib/types";
+import { sameResult, sameText } from "@/lib/standings";
+import type { EntryInput, Mode, Result, TakenPlace } from "@/lib/types";
 
 /**
  * Everything the page needs from the sheet: the results, the points for each
  * place, and the dropdown lists from the LIST tab (null when they couldn't be
- * read; listsStatus says why).
+ * read; listsStatus says why). scriptVersion is the Apps Script's API version,
+ * null for scripts older than version 2 and for the other connections.
  */
 export type SheetData = {
   results: Result[];
   points: PointTable;
   lists: SheetLists | null;
   listsStatus: ListsStatus;
+  scriptVersion: number | null;
 };
 
-const NO_LISTS = { lists: null, listsStatus: "not-connected" } as const;
+type ListsRead = Pick<SheetData, "lists" | "listsStatus">;
+
+/** One read of the sheet. lists is left out when the LIST tab wasn't read. */
+type SheetRead = { results: Result[]; points: PointTable; version: number | null; lists?: ListsRead };
+
+/** What appendResult did: the saved row, or the row already there for the same athlete. */
+export type SaveOutcome = { result: Result; duplicate: boolean };
+
+const NO_LISTS = { lists: null, listsStatus: "not-connected", scriptVersion: null } as const;
 
 const SHEET_ID = process.env.GOOGLE_SHEET_ID || "1Sn3g0cJP90ToVHRrmufkuRYNJlgw_XMIbFASMIDIZGo";
 const TAB = "Results";
@@ -60,9 +71,29 @@ type TokenCache = { token: string; exp: number };
 
 let tokenCache: TokenCache | null = null;
 let sheetReady: Promise<void> | null = null;
-let readCache: { at: number; data: SheetData } | null = null;
 
-const READ_TTL_MS = 8000;
+/**
+ * The last read of the results, shared by every phone this server answers.
+ * startedAt is when that read began, so an older read that finishes late
+ * never replaces a newer one.
+ */
+let resultsCache: { at: number; startedAt: number; results: Result[]; points: PointTable; version: number | null } | null =
+  null;
+/** The last read of the LIST tab. */
+let listsCache: ({ at: number } & ListsRead) | null = null;
+/** A read on its way, joined by requests that need nothing more than it brings. */
+let reading: { lists: boolean; promise: Promise<void> } | null = null;
+/** Rows this server saved in the last minute, for reads that began before the save landed. */
+let written: { at: number; result: Result }[] = [];
+
+/** Phones refresh every 15 to 20 seconds; within this, they share one read. */
+const READ_TTL_MS = 10_000;
+/** A page load or "Check the sheet again" reads the LIST tab again when this copy is older. */
+const LISTS_FRESH_MS = 10_000;
+/** The place check trusts the shared read for this long. */
+const CHECK_FRESH_MS = 60_000;
+const WRITTEN_MS = 60_000;
+const SCRIPT_TIMEOUT_MS = 25_000;
 
 export function connectionMode(): Mode {
   if (process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL && process.env.GOOGLE_PRIVATE_KEY) {
@@ -104,9 +135,12 @@ export async function connectAppsScript(rawUrl: string) {
   }
   rememberScriptUrl(url);
   await clearLocal();
-  readCache = null;
-  const data = await readViaScript(url);
-  readCache = { at: Date.now(), data };
+  resultsCache = null;
+  listsCache = null;
+  written = [];
+  const startedAt = Date.now();
+  const data = await readViaScript(url, true);
+  store(data, startedAt);
   return { results: data.results, pushed: waiting.length };
 }
 
@@ -129,23 +163,116 @@ function cleanScriptUrl(raw: string) {
 /**
  * Points per place come from the sheet's Config tab through Apps Script. The
  * preview and the service-account connection use 5, 3 and 1.
+ *
+ * Every phone this server answers shares one read for up to 10 seconds. The
+ * LIST tab is read only when `lists` is asked for (page load, every few
+ * minutes, "Check the sheet again"), and again only if the last copy is older
+ * than 10 seconds.
  */
-export async function readSheet(): Promise<SheetData> {
+export async function readSheet(options: { lists?: boolean } = {}): Promise<SheetData> {
   const mode = connectionMode();
   if (mode === "local") return { results: await readLocal(), points: { ...POINTS }, ...NO_LISTS };
   if (mode === "unconfigured") return { results: [], points: { ...POINTS }, ...NO_LISTS };
-  if (readCache && Date.now() - readCache.at < READ_TTL_MS) return readCache.data;
-  let data: SheetData;
-  if (mode === "apps-script") data = await readViaScript();
-  else {
-    const [results, lists] = await Promise.all([readViaApi(), readListsViaApi()]);
-    data = { results, points: { ...POINTS }, ...lists };
-  }
-  readCache = { at: Date.now(), data };
-  return data;
+  const now = Date.now();
+  const needLists = Boolean(options.lists) && (!listsCache || now - listsCache.at >= LISTS_FRESH_MS);
+  const needResults = !resultsCache || now - resultsCache.at >= READ_TTL_MS;
+  if (needLists || needResults) await refresh(mode, needLists);
+  const cache = resultsCache;
+  if (!cache) throw new SheetError("Could not reach Google Sheets.", 502);
+  return {
+    results: cache.results,
+    points: cache.points,
+    lists: listsCache?.lists ?? null,
+    listsStatus: listsCache?.listsStatus ?? "not-connected",
+    scriptVersion: cache.version,
+  };
 }
 
-export async function appendResult(entry: EntryInput): Promise<Result> {
+function refresh(mode: Mode, withLists: boolean) {
+  if (reading && (reading.lists || !withLists)) return reading.promise;
+  const startedAt = Date.now();
+  const job = (mode === "apps-script" ? readViaScript(undefined, withLists) : readViaService(withLists)).then((data) =>
+    store(data, startedAt),
+  );
+  const entry = { lists: withLists, promise: job };
+  reading = entry;
+  const clear = () => {
+    if (reading === entry) reading = null;
+  };
+  job.then(clear, clear);
+  return job;
+}
+
+async function readViaService(withLists: boolean): Promise<SheetRead> {
+  const [results, lists] = await Promise.all([readViaApi(), withLists ? readListsViaApi() : undefined]);
+  return { results, points: { ...POINTS }, version: null, lists };
+}
+
+/** Keeps a read for the phones. Rows saved while it was on its way stay in, even if the read missed them. */
+function store(data: SheetRead, startedAt: number) {
+  const now = Date.now();
+  written = written.filter((item) => now - item.at < WRITTEN_MS);
+  if (!resultsCache || startedAt >= resultsCache.startedAt) {
+    const late = written
+      .filter((item) => item.at >= startedAt && !data.results.some((row) => sameResult(row, item.result)))
+      .map((item) => item.result);
+    resultsCache = { at: now, startedAt, results: [...data.results, ...late], points: data.points, version: data.version };
+  }
+  if (data.lists) listsCache = { at: now, ...data.lists };
+}
+
+/** A row this server just saved: other phones see it on their next refresh, before the next read. */
+function remember(result: Result) {
+  const now = Date.now();
+  written = [...written.filter((item) => now - item.at < WRITTEN_MS), { at: now, result }];
+  if (resultsCache && !resultsCache.results.some((row) => row.id === result.id || sameResult(row, result))) {
+    resultsCache = { ...resultsCache, results: [...resultsCache.results, result] };
+  }
+}
+
+/** A save to a place someone else already has in this event. Nothing was written. */
+export class TakenError extends Error {
+  taken: TakenPlace;
+  constructor(taken: TakenPlace) {
+    super(`That place in this event is already saved for ${taken.athleteName}.`);
+    this.name = "TakenError";
+    this.taken = taken;
+  }
+}
+
+function takenFrom(row: Result): TakenPlace {
+  return { athleteName: row.athleteName, district: row.district, enteredBy: row.enteredBy, timestamp: row.timestamp };
+}
+
+function asTaken(value: unknown): TakenPlace | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const athleteName = text(raw.athleteName);
+  if (!athleteName) return null;
+  return { athleteName, district: text(raw.district), enteredBy: text(raw.enteredBy), timestamp: text(raw.timestamp) };
+}
+
+/** Rows for this event and place: the same athlete and district, or the first someone else. */
+function placeClash(rows: Result[], entry: EntryInput) {
+  let other: Result | null = null;
+  for (const row of rows) {
+    if (row.position !== entry.position || !sameText(row.event, entry.event)) continue;
+    if (sameResult(row, entry)) return { same: row, other: null };
+    other ??= row;
+  }
+  return { same: null as Result | null, other };
+}
+
+/**
+ * Saves one result. Before writing, it checks the place: the same athlete
+ * again comes back as a duplicate and writes nothing (a phone retrying a
+ * save), and someone else already in the place throws TakenError unless
+ * entry.allowTaken. The check uses what this server last read and saved; with
+ * Apps Script, the script checks the sheet itself, inside its lock, so two
+ * phones saving at the same moment are caught too. Nothing is read back after
+ * the save.
+ */
+export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
   const mode = connectionMode();
   if (mode === "unconfigured") {
     throw new SheetError(
@@ -155,7 +282,6 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
   }
 
   const timestamp = istStamp();
-  const points = POINTS[entry.position];
   const base = {
     timestamp,
     event: entry.event,
@@ -163,18 +289,32 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
     athleteName: entry.athleteName,
     district: entry.district,
     bib: entry.bib,
-    points,
+    points: POINTS[entry.position],
     enteredBy: entry.enteredBy,
   };
 
   if (mode === "local") {
     const existing = await readLocal();
+    const clash = placeClash(existing, entry);
+    if (clash.same) return { result: clash.same, duplicate: true };
+    if (clash.other && !entry.allowTaken) throw new TakenError(takenFrom(clash.other));
     const sheetRow = existing.length + 1;
-    return appendLocal({ ...base, id: `local-${timestamp}`, sheetRow });
+    return { result: await appendLocal({ ...base, id: `local-${timestamp}`, sheetRow }), duplicate: false };
   }
 
+  // A retry of a save this server already made.
+  const now = Date.now();
+  const repeat = written.find((item) => now - item.at < WRITTEN_MS && sameResult(item.result, entry));
+  if (repeat) return { result: repeat.result, duplicate: true };
+  const cache = resultsCache && now - resultsCache.at < CHECK_FRESH_MS ? resultsCache : null;
+  if (cache && !entry.allowTaken) {
+    const clash = placeClash(cache.results, entry);
+    if (clash.other && !clash.same) throw new TakenError(takenFrom(clash.other));
+  }
+  const points = cache?.points[entry.position] ?? POINTS[entry.position];
+
   if (mode === "apps-script") {
-    await callScript({
+    const reply = await scriptRequest({
       action: "append",
       timestamp,
       event: entry.event,
@@ -184,25 +324,30 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
       bib: entry.bib,
       points: String(points),
       enteredBy: entry.enteredBy,
+      check: "1",
+      allowTaken: entry.allowTaken ? "1" : "",
     });
-    const data = await readViaScript();
-    readCache = { at: Date.now(), data };
-    const rows = data.results;
-    const exact = rows.filter(
-      (row) => row.timestamp === timestamp && row.athleteName === entry.athleteName && row.event === entry.event,
-    );
-    const loose = rows.filter(
-      (row) => row.athleteName === entry.athleteName && row.event === entry.event && row.position === entry.position,
-    );
-    return (
-      exact.at(-1) ??
-      loose.at(-1) ?? {
-        ...base,
-        points: data.points[entry.position],
-        id: `script-${timestamp}`,
-        sheetRow: rows.length + 1,
-      }
-    );
+    if (reply.ok === false) {
+      const taken = asTaken(reply.taken);
+      if (taken) throw new TakenError(taken);
+      throw new SheetError(reply.error || "Apps Script rejected the entry.", 502);
+    }
+    // Scripts before version 2 don't say which row they wrote.
+    const row = Number(reply.row);
+    const sheetRow = Number.isInteger(row) && row > 1 ? row : null;
+    const result: Result = {
+      ...base,
+      points,
+      id: sheetRow ? `row-${sheetRow}` : `script-${timestamp}-${crypto.randomUUID().slice(0, 8)}`,
+      sheetRow: sheetRow ?? nextSheetRow(),
+    };
+    if (reply.duplicate === true) {
+      // The sheet already has this athlete in this place: that row is the result.
+      const known = cache?.results.find((item) => item.sheetRow === sheetRow && sameResult(item, entry));
+      return { result: known ?? result, duplicate: true };
+    }
+    remember(result);
+    return { result, duplicate: false };
   }
 
   const range = await appendViaApi([
@@ -215,9 +360,16 @@ export async function appendResult(entry: EntryInput): Promise<Result> {
     points,
     entry.enteredBy,
   ]);
-  readCache = null;
   const sheetRow = rowNumberFromRange(range);
-  return { ...base, id: `row-${sheetRow}`, sheetRow };
+  const result: Result = { ...base, points, id: `row-${sheetRow}`, sheetRow };
+  remember(result);
+  return { result, duplicate: false };
+}
+
+/** A guess at the row an older script wrote, for ordering until the next read. */
+function nextSheetRow() {
+  const rows = resultsCache?.results ?? [];
+  return rows.reduce((top, row) => Math.max(top, row.sheetRow), 1) + 1;
 }
 
 class SheetError extends Error {
@@ -398,7 +550,27 @@ function rowNumberFromRange(range: string) {
   return match ? Number(match[1]) : Date.now();
 }
 
+type ScriptReply = {
+  ok?: boolean;
+  error?: string;
+  version?: unknown;
+  results?: unknown;
+  points?: unknown;
+  lists?: unknown;
+  row?: unknown;
+  duplicate?: unknown;
+  taken?: unknown;
+};
+
+/** Calls the script. A reply with ok: false is an error. */
 async function callScript(params?: Record<string, string>, baseOverride?: string) {
+  const payload = await scriptRequest(params, baseOverride);
+  if (payload.ok === false) throw new SheetError(payload.error || "Apps Script rejected the entry.", 502);
+  return payload;
+}
+
+/** Calls the script and returns its reply, ok: false included, so a save can read why it was refused. */
+async function scriptRequest(params?: Record<string, string>, baseOverride?: string): Promise<ScriptReply> {
   const base = baseOverride || savedScriptUrl();
   if (!base) throw new SheetError("GOOGLE_APPS_SCRIPT_URL is missing.", 500);
 
@@ -417,7 +589,12 @@ async function callScript(params?: Record<string, string>, baseOverride?: string
     url.searchParams.set("secret", process.env.SHEETS_WEBHOOK_SECRET);
   }
 
-  const response = await fetch(url, { method: "GET", redirect: "follow", cache: "no-store" });
+  const response = await fetch(url, {
+    method: "GET",
+    redirect: "follow",
+    cache: "no-store",
+    signal: AbortSignal.timeout(SCRIPT_TIMEOUT_MS),
+  });
   const text = await response.text();
   if (text.trim().startsWith("<")) {
     throw new SheetError(
@@ -425,20 +602,21 @@ async function callScript(params?: Record<string, string>, baseOverride?: string
       502,
     );
   }
-  let payload: { ok?: boolean; error?: string; results?: unknown; points?: unknown; lists?: unknown } = {};
+  let payload: ScriptReply = {};
   try {
-    payload = JSON.parse(text) as typeof payload;
+    payload = JSON.parse(text) as ScriptReply;
   } catch {
     throw new SheetError("Apps Script did not return result data.", 502);
   }
-  if (!response.ok || payload.ok === false) {
+  if (!response.ok) {
     throw new SheetError(payload.error || "Apps Script rejected the entry.", 502);
   }
   return payload;
 }
 
-async function readViaScript(baseOverride?: string): Promise<SheetData> {
-  const payload = await callScript(undefined, baseOverride);
+/** Results and points, and the LIST tab when withLists (lists=0 asks the script to skip it). */
+async function readViaScript(baseOverride?: string, withLists = true): Promise<SheetRead> {
+  const payload = await callScript(withLists ? undefined : { lists: "0" }, baseOverride);
   // Scripts deployed before the Config tab was used send no points table.
   // They also send 0 for an empty Points cell, so 0 means "not set" there.
   const legacy = payload.points === undefined;
@@ -447,11 +625,14 @@ async function readViaScript(baseOverride?: string): Promise<SheetData> {
   const results = rows
     .map((row, index) => normalizeScriptRow(row, index + 2, points, legacy))
     .filter((row): row is Result => row !== null);
-  return { results, points, ...scriptLists(payload) };
+  const version = typeof payload.version === "number" && Number.isFinite(payload.version) ? payload.version : null;
+  // Scripts before version 2 send the LIST tab even with lists=0; keeping it costs nothing.
+  const sentLists = Object.prototype.hasOwnProperty.call(payload, "lists");
+  return { results, points, version, lists: withLists || sentLists ? scriptLists(payload) : undefined };
 }
 
 /** The LIST tab from a script reply. A script deployed before LIST support sends no "lists" key at all. */
-function scriptLists(payload: { lists?: unknown }): Pick<SheetData, "lists" | "listsStatus"> {
+function scriptLists(payload: { lists?: unknown }): ListsRead {
   if (!Object.prototype.hasOwnProperty.call(payload, "lists")) return { lists: null, listsStatus: "update-script" };
   if (payload.lists === null) return { lists: null, listsStatus: "no-tab" };
   const lists = listsFromGrid(payload.lists);
@@ -459,7 +640,7 @@ function scriptLists(payload: { lists?: unknown }): Pick<SheetData, "lists" | "l
 }
 
 /** The LIST tab through the Sheets API (service account). A missing tab isn't an error for the results. */
-async function readListsViaApi(): Promise<Pick<SheetData, "lists" | "listsStatus">> {
+async function readListsViaApi(): Promise<ListsRead> {
   try {
     const payload = (await sheets(`/values/${encodeURIComponent("LIST!A1:J1000")}?valueRenderOption=FORMATTED_VALUE`)) as {
       values?: unknown[][];

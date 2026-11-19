@@ -316,6 +316,22 @@ async function readIndex(id: string, tab: string, maxAge: number): Promise<Index
   }
 }
 
+/**
+ * Reads the participant list now if this server's copy is missing or older
+ * than 5 minutes, so the first bib lookup after a page load doesn't wait for
+ * the download. Returns whether a copy is ready.
+ */
+export async function warmParticipants() {
+  const source = participantSource();
+  if (source.status !== "on") return false;
+  try {
+    await readIndex(source.id, source.tab, FRESH_MS);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Everyone listed with this bib, usually one athlete. */
 export async function findAthletes(bib: string): Promise<RegisteredAthlete[]> {
   const source = participantSource();

@@ -40,7 +40,7 @@ GOOGLE_APPS_SCRIPT_URL=https://script.google.com/macros/s/…/exec
 
 6. Open that `/exec` URL in a browser. You should see `{"ok":true,"results":[...]}`.
 
-If you change the script later, deploy a **new version**. Saving the script does not update the web app.
+If you change the script later, deploy a **new version**: **Deploy → Manage deployments → Edit → Version: New version → Deploy**. Saving the script does not update the web app, and **New deployment** makes a new URL. Opening the `/exec` URL shows `"version":2` once the current script is live.
 
 ### Option B — service account
 
@@ -72,7 +72,7 @@ ENTRY_PIN=2148
 3. Add the environment variables from Option A or Option B. Add `ENTRY_PIN` if you want one.
 4. Deploy, then open the Vercel URL on a phone.
 
-Every phone that opens that URL shares one list. A new row shows up on the other phones within about 15 seconds.
+Every phone that opens that URL shares one list. Each phone refreshes it every 15 to 20 seconds, so a new row shows up on the other phones within about 20 seconds.
 
 ## During the meet
 
@@ -81,9 +81,19 @@ Every phone that opens that URL shares one list. A new row shows up on the other
 - "Entered by" is a dropdown. The phone remembers the last name chosen.
 - Points come from the `Config` tab (see below). Ties on points go to the district with more first places, then more second places.
 
+### Saving
+
+**Save** doesn't wait for Google. The result goes into the list and the district points at once, the form clears for the next finisher, and the phone sends the row to the sheet in the background. The button says **Saving…** until it's there, or until you start typing the next result.
+
+- If the sheet doesn't take a row (no connection, Google down, a wrong entry code), the phone tries twice more, then marks the row **Not saved** in the list and under the button, with **Retry** and **Remove**. A row that isn't saved doesn't count for points.
+- Unsent rows stay on the phone. After a reload they're sent again, unless the sheet already has them.
+- Two phones saving the same place in the same event: the first one is saved. The second is told who already has the place and isn't saved; tap **Save anyway** if both are right (a tie). The same athlete saved twice, from one phone or two, gives one row.
+- If the "already saved" warning was showing when you tapped Save, the save goes through as before.
+- The check for two phones needs the current `apps-script/Code.gs` (version 2). With an older script, the website still checks what it has read in the last minute.
+
 ## Points: the Config tab
 
-The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in column A and **Points** in column B. Change a number there and every result is re-scored, in the `Results` tab and on the website, within about 20 seconds.
+The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in column A and **Points** in column B. Change a number there and every result is re-scored, in the `Results` tab and on the website, within about half a minute.
 
 - Each Points cell in `Results` is a formula that looks its place up in `Config`. The first time the updated script runs, it switches older rows to this formula and adds a note to the Points header.
 - A place with no number in `Config` scores 5, 3 or 1.
@@ -103,7 +113,7 @@ If the LIST tab doesn't have the athlete's district, event or age group, the for
 
 In the participant list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
 
-The site reads the list again every 5 minutes, or sooner when a bib isn't found. Anyone with the site's link can look up a bib. The lookup sends only the name, district, gender and events, never ages or registration IDs.
+The site reads the list when the page opens and again every 5 minutes, or sooner when a bib isn't found. Each phone also remembers the bibs it looked up (5 minutes; 30 seconds for a bib that wasn't found), so looking one up again is instant. Anyone with the site's link can look up a bib. The lookup sends only the name, district, gender, age group and events, never registration IDs.
 
 ### Switching to another participant sheet
 
@@ -131,7 +141,7 @@ The form's dropdowns come from the `LIST` tab of the results spreadsheet (a tab 
 | E | Categories | Category (Men, Women…) |
 
 - **To add an option**, type it in the first empty cell of its column. **To remove one**, clear its cell. Empty cells, placeholders such as `...`, and repeats are skipped.
-- Phones pick up a change within about 20 seconds, with no refresh needed. Results already saved keep the names they were saved with.
+- Phones pick up a change within 5 minutes, or straight away when the page is reloaded. **Check the sheet again** in Settings reads it at once. Results already saved keep the names they were saved with.
 - Age groups typed as `30-34` show as `30–34`, the way saved results write them.
 - A column left empty keeps the site's built-in list for it (in `lib/catalog.ts`); Entered by then has no names.
 - The tab comes through the Apps Script, so the script must be the current `apps-script/Code.gs`: paste it in, then **Deploy → Manage deployments → Edit → Version: New version → Deploy**. Saving alone doesn't change what the website gets, and **New deployment** makes a new URL that the website doesn't call.
