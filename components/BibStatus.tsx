@@ -27,6 +27,11 @@ export type LookupState =
   | { kind: "invalid"; bib: string }
   | { kind: "loading"; bib: string }
   | { kind: "found"; bib: string; athletes: RegisteredAthlete[]; picked: number | null; report: FillReport | null }
+  /**
+   * The bib is in the participant list, but not in the selected category.
+   * others: the categories it is registered in, as the form names them.
+   */
+  | { kind: "no-match"; bib: string; athletes: RegisteredAthlete[]; category: string; others: string[] }
   | { kind: "not-found"; bib: string }
   | { kind: "error"; bib: string; message: string };
 
@@ -65,6 +70,23 @@ export function BibStatus({ state, events, currentEventId, onPick, onChooseEvent
     return (
       <Callout tone="warning" className="mt-3 animate-enter">
         <p className="font-medium">Bib not found — enter manually</p>
+      </Callout>
+    );
+  }
+
+  if (state.kind === "no-match") {
+    const [other, ...more] = state.others;
+    return (
+      <Callout tone="warning" className="mt-3 animate-enter">
+        <p className="font-medium">
+          Bib {state.bib} isn&apos;t registered for {state.category} — enter manually
+        </p>
+        {other ? (
+          <p className="mt-1">
+            It&apos;s registered for {state.others.join(" and ")}.
+            {more.length ? null : ` Choose ${other} above to fill it in.`}
+          </p>
+        ) : null}
       </Callout>
     );
   }

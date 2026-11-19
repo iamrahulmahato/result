@@ -77,7 +77,8 @@ Every phone that opens that URL shares one list. Each phone refreshes it every 1
 ## During the meet
 
 - The event, category, and age stay selected. After a save, the place moves from 1st to 2nd to 3rd, and the name, district, and bib clear.
-- Start each finisher with the bib: **Find** fills in the athlete from the participant list (see below).
+- The form starts with **Category** (Men or Women), then **Bib number**, so the bib can be typed without scrolling. Then come the fields the lookup fills in (athlete name, district, age group, event), the place, **Entered by** and **Save**.
+- Start each finisher with the category and the bib: **Find** fills in the athlete from the participant list (see below).
 - "Entered by" is a dropdown. The phone remembers the last name chosen.
 - Points come from the `Config` tab (see below). Ties on points go to the district with more first places, then more second places.
 
@@ -102,16 +103,17 @@ The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in c
 
 ## Bib lookup: the participant list
 
-Type a bib on the form and tap **Find**, press Enter, or move on to the next field. The site looks the bib up in the participant list, a Google Sheet it reads but never changes, and fills in:
+Choose Men or Women first, then type a bib and tap **Find**, press Enter, or move on to the next field. The site looks the bib up in the participant list, a Google Sheet it reads but never changes, and fills in the athlete with that bib in the chosen category (from the Gender column: Male → Men, Female → Women). It never fills in an athlete of the other category, and never changes the category. It fills in:
 
 - **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", is left blank for you to choose.
-- **Category**, from the Gender column: Male → Men, Female → Women.
 - **Event**. The selected event stays if the athlete is registered for it; otherwise their only registered event is chosen. With several, the selected event stays.
 - **Age group**, from the "Age as on…" column, or from the road race entry for the run ("40 to 49 years; 5km"). A group that sits inside one of the event's groups counts: 35–39 is 30–39 for the run, 85+ is 80+.
 
 If the LIST tab doesn't have the athlete's district, event or age group, the form adds it to that dropdown and selects it, as before the LIST tab. Districts are added only if they are one of Jharkhand's 24, and events only if they are one of the meet's. Added options stay in the dropdowns on that phone until the tab is closed. The card under the bib stays green, without warnings. The registered events are shown there as buttons; tap one to save under it. Every field stays editable. If the bib isn't in the list, the form says **Bib not found — enter manually**, and you type the details as before.
 
-In the participant list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both, so you can tap the other one.
+If the bib is only registered in the other category, the form says so (**Bib 1214 isn't registered for Women — enter manually**), leaves the fields for typing, and names the category it is registered in. Choosing that category fills it in, without looking the bib up again; so does switching Men/Women after a lookup, so the form never keeps an athlete of the other category. An athlete with no gender in the participant list is filled in under the category you chose.
+
+In the participant list, a man and a woman often share a bib number. The form then fills in the one who matches the selected category and lists both; tapping the other one fills them in and switches the category to theirs.
 
 The site reads the list when the page opens and again every 5 minutes, or sooner when a bib isn't found. Each phone also remembers the bibs it looked up (5 minutes; 30 seconds for a bib that wasn't found), so looking one up again is instant. Anyone with the site's link can look up a bib. The lookup sends only the name, district, gender, age group and events, never registration IDs.
 

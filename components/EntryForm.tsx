@@ -206,7 +206,9 @@ export function EntryForm({
   const valid = !problems.name && !problems.district && !problems.bib && !problems.pin;
   const shown = attempted ? problems : NO_PROBLEMS;
   const bibHint =
-    lookupEnabled && lookup.kind === "idle" ? "Find fills in name, district, category, event and age group." : undefined;
+    lookupEnabled && lookup.kind === "idle"
+      ? "Find fills in name, district, age group and event for the category above."
+      : undefined;
   const bibError =
     shown.bib || (lookup.kind === "invalid" ? (lookup.bib ? problems.bib : "Type a bib number first.") : "");
 
@@ -333,29 +335,63 @@ export function EntryForm({
       if (explicit) nameRef.current?.focus();
       return;
     }
-    const { athletes } = reply;
-    const choice = chooseAthlete(athletes, activeCategory);
-    if (choice === null) {
+    matchAthlete(reply.bib, reply.athletes, activeCategory, { explicit, keepTyped: true });
+  }
+
+  /**
+   * Fills in the athlete with this bib in `category` (Men or Women), never one
+   * of the other category. Nobody in it: the form says so and is left for
+   * typing. More than one: the official chooses.
+   */
+  function matchAthlete(
+    bibKey: string,
+    athletes: RegisteredAthlete[],
+    category: string,
+    { explicit, keepTyped }: { explicit: boolean; keepTyped: boolean },
+  ) {
+    const choice = chooseAthlete(athletes, category);
+    if (choice === "none") {
       clearAutoFill();
-      setLookup({ kind: "found", bib: reply.bib, athletes, picked: null, report: null });
+      const others = athletes.map((item) => categoryForGender(item.gender, categories) ?? item.gender ?? "");
+      setLookup({ kind: "no-match", bib: bibKey, athletes, category, others: [...new Set(others.filter(Boolean))] });
+      // Straight on to typing the name.
+      if (explicit) nameRef.current?.focus();
+      return;
+    }
+    if (choice === "choose") {
+      clearAutoFill();
+      setLookup({ kind: "found", bib: bibKey, athletes, picked: null, report: null });
       focusChoice.current = explicit;
       return;
     }
     const report = fill(athletes[choice], {
-      changeCategory: athletes.length === 1,
-      keepTyped: true,
+      category,
+      keepTyped,
       explicit,
-      pickedBy: athletes.length > 1 ? activeCategory : null,
+      pickedBy: athletes.length > 1 ? category : null,
     });
-    setLookup({ kind: "found", bib: reply.bib, athletes, picked: choice, report });
+    setLookup({ kind: "found", bib: bibKey, athletes, picked: choice, report });
   }
 
-  /** The official chose one of the athletes who share the bib. */
+  /**
+   * Men or Women was chosen. A bib already looked up is matched again from the
+   * same answer, without asking the server, so the form never keeps an athlete
+   * of the other category.
+   */
+  function chooseCategory(next: string) {
+    setCategory(next);
+    if (next === activeCategory) return;
+    if (lookup.kind !== "found" && lookup.kind !== "no-match") return;
+    matchAthlete(lookup.bib, lookup.athletes, next, { explicit: false, keepTyped: false });
+  }
+
+  /** The official chose one of the athletes who share the bib: the category becomes theirs. */
   function pick(index: number) {
     if (lookup.kind !== "found") return;
     const athlete = lookup.athletes[index];
     if (!athlete) return;
-    const report = fill(athlete, { changeCategory: true, keepTyped: false, explicit: true, pickedBy: null });
+    const category = categoryForGender(athlete.gender, categories) ?? activeCategory;
+    const report = fill(athlete, { category, keepTyped: false, explicit: true, pickedBy: null });
     setLookup({ ...lookup, picked: index, report });
   }
 
@@ -416,23 +452,23 @@ export function EntryForm({
   }
 
   /**
-   * Fills name, district, event, age group and (for a bib with one athlete, or
-   * a chosen one) category from the participant list. A district, event or age
-   * group the LIST tab doesn't have is added to its dropdown and selected, as
-   * long as it is one the form knows (a Jharkhand district, a meet event, an
-   * age group). What the participant list doesn't have is left blank, without a
-   * warning. The event changes only when it's clear: the selected one stays if
-   * the athlete is registered for it, otherwise their only registered event is
-   * chosen. Every field stays editable.
+   * Fills name, district, event and age group from the participant list, for
+   * the athlete in `category`. A district, event or age group the LIST tab
+   * doesn't have is added to its dropdown and selected, as long as it is one
+   * the form knows (a Jharkhand district, a meet event, an age group). What the
+   * participant list doesn't have is left blank, without a warning. The event
+   * changes only when it's clear: the selected one stays if the athlete is
+   * registered for it, otherwise their only registered event is chosen. Every
+   * field stays editable.
    */
   function fill(
     athlete: RegisteredAthlete,
     {
-      changeCategory,
+      category,
       keepTyped,
       explicit,
       pickedBy,
-    }: { changeCategory: boolean; keepTyped: boolean; explicit: boolean; pickedBy: string | null },
+    }: { category: string; keepTyped: boolean; explicit: boolean; pickedBy: string | null },
   ): FillReport {
     const previous = autoFilled.current;
     const next: { name?: string; district?: string } = {};
@@ -474,9 +510,8 @@ export function EntryForm({
     }
     autoFilled.current = next;
 
-    // Category from the gender; one that isn't Men or Women leaves the selected category.
-    const target = categoryForGender(athlete.gender, categories);
-    const nextCategory = changeCategory && target ? target : activeCategory;
+    // The category the official chose (or the one of the athlete they picked).
+    const nextCategory = category;
 
     // Event: the selected one if the athlete is registered for it, else their
     // only one, added to the list when the LIST tab doesn't have it.
@@ -621,6 +656,159 @@ export function EntryForm({
 
       <div className="mt-6 flex flex-col gap-6">
         <div className="flex flex-col gap-4">
+          {/* 1. Men or Women first: the bib lookup fills in an athlete of this category only. */}
+          {/* Up to three short categories fit as a toggle. Longer lists use a dropdown. */}
+          {segmentedCategory ? (
+            <fieldset className="min-w-0">
+              <legend className="text-sm font-medium text-stone-700">Category</legend>
+              <Segmented
+                name={`${uid}-category`}
+                options={categories}
+                value={activeCategory}
+                onChange={chooseCategory}
+              />
+            </fieldset>
+          ) : (
+            <Field id={ids.category} label="Category">
+              <Select
+                id={ids.category}
+                value={activeCategory}
+                onChange={(event) => chooseCategory(event.target.value)}
+              >
+                {categories.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+
+          {/* 2. The bib, straight under the category, so it can be typed without scrolling. */}
+          <div>
+            <Field id={ids.bib} label="Bib number" optional error={bibError} hint={bibHint}>
+              <div className="flex gap-2">
+                <input
+                  ref={bibRef}
+                  id={ids.bib}
+                  className={fieldBase}
+                  value={bib}
+                  onChange={(event) => changeBib(event.target.value)}
+                  onBlur={() => startLookup(false)}
+                  onKeyDown={(event) => {
+                    // Enter looks the bib up instead of saving or jumping fields.
+                    if (event.key !== "Enter" || !lookupEnabled) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    startLookup(true);
+                  }}
+                  aria-invalid={bibError ? true : undefined}
+                  aria-describedby={describedBy(ids.bib, bibError, bibHint)}
+                  inputMode="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint={lookupEnabled ? "search" : "next"}
+                  maxLength={10}
+                  placeholder="1042"
+                />
+                {lookupEnabled ? (
+                  <button
+                    type="button"
+                    onClick={() => startLookup(true)}
+                    aria-busy={lookup.kind === "loading" || undefined}
+                    className={cx(button("secondary"), "shrink-0 px-4")}
+                  >
+                    {lookup.kind === "loading" ? (
+                      <CircleNotchIcon className="size-5 animate-spin" />
+                    ) : (
+                      <MagnifyingGlassIcon className="size-5" />
+                    )}
+                    Find
+                  </button>
+                ) : null}
+              </div>
+            </Field>
+            {lookupEnabled ? (
+              <div aria-live="polite">
+                <BibStatus
+                  state={lookup}
+                  events={knownEvents}
+                  currentEventId={eventOption.id}
+                  onPick={pick}
+                  onChooseEvent={chooseEvent}
+                  firstChoiceRef={firstChoiceRef}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {/* 3. What the lookup fills in. Typed by hand when there's no bib, or no match. */}
+          <Field id={ids.name} label="Athlete name" error={shown.name}>
+            <input
+              ref={nameRef}
+              id={ids.name}
+              className={fieldBase}
+              value={athleteName}
+              onChange={(event) => {
+                setAthleteName(event.target.value);
+                typedDuring.current.name = true;
+                if (confirm) setConfirm(null);
+              }}
+              aria-invalid={shown.name ? true : undefined}
+              aria-describedby={describedBy(ids.name, shown.name)}
+              aria-required="true"
+              autoCapitalize="words"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="next"
+              maxLength={80}
+              placeholder="Full name"
+            />
+          </Field>
+
+          <Field id={ids.district} label="District" error={shown.district}>
+            <Select
+              ref={districtRef}
+              id={ids.district}
+              value={activeDistrict}
+              onChange={(event) => {
+                setDistrict(event.target.value);
+                typedDuring.current.district = true;
+              }}
+              aria-invalid={shown.district ? true : undefined}
+              aria-describedby={describedBy(ids.district, shown.district)}
+              aria-required="true"
+              className={activeDistrict ? undefined : "text-stone-400"}
+            >
+              <option value="">Select district</option>
+              {districts.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <Field id={ids.age} label="Age group">
+            <Select
+              id={ids.age}
+              value={activeAge}
+              onChange={(event) => setAge(event.target.value)}
+              disabled={!ages.length}
+            >
+              {ages.length ? (
+                ages.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))
+              ) : (
+                <option value="">None set</option>
+              )}
+            </Select>
+          </Field>
+
           <Field id={ids.event} label="Event">
             <Select id={ids.event} value={eventOption.id} onChange={(event) => setEventId(event.target.value)}>
               {events.map((item) => (
@@ -631,54 +819,6 @@ export function EntryForm({
             </Select>
           </Field>
 
-          <div className="flex flex-wrap gap-x-3 gap-y-4">
-            {/* Up to three short categories fit as a toggle; three take the whole row. Longer lists use a dropdown. */}
-            {segmentedCategory ? (
-              <fieldset className={cx("min-w-0 flex-1", categories.length > 2 ? "basis-full" : "basis-36")}>
-                <legend className="text-sm font-medium text-stone-700">Category</legend>
-                <Segmented
-                  name={`${uid}-category`}
-                  options={categories}
-                  value={activeCategory}
-                  onChange={setCategory}
-                />
-              </fieldset>
-            ) : (
-              <Field id={ids.category} label="Category" className="flex-1 basis-36">
-                <Select
-                  id={ids.category}
-                  value={activeCategory}
-                  onChange={(event) => setCategory(event.target.value)}
-                >
-                  {categories.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-
-            <Field id={ids.age} label="Age group" className="flex-1 basis-36">
-              <Select
-                id={ids.age}
-                value={activeAge}
-                onChange={(event) => setAge(event.target.value)}
-                disabled={!ages.length}
-              >
-                {ages.length ? (
-                  ages.map((option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ))
-                ) : (
-                  <option value="">None set</option>
-                )}
-              </Select>
-            </Field>
-          </div>
-
           <p className="flex items-start gap-2 text-sm">
             <FlagIcon className="size-5 shrink-0 text-stone-400" />
             <span className="min-w-0 font-medium text-stone-900">
@@ -688,6 +828,7 @@ export function EntryForm({
           </p>
         </div>
 
+        {/* 4. The place. */}
         <fieldset className="min-w-0">
           <legend className="text-sm font-medium text-stone-700">Position</legend>
           <div className="mt-2 grid grid-cols-3 gap-3">
@@ -751,111 +892,8 @@ export function EntryForm({
           ) : null}
         </fieldset>
 
+        {/* 5. Entered by; Save is right below. */}
         <div className="flex flex-col gap-4">
-          <div>
-            <Field id={ids.bib} label="Bib number" optional error={bibError} hint={bibHint}>
-              <div className="flex gap-2">
-                <input
-                  ref={bibRef}
-                  id={ids.bib}
-                  className={fieldBase}
-                  value={bib}
-                  onChange={(event) => changeBib(event.target.value)}
-                  onBlur={() => startLookup(false)}
-                  onKeyDown={(event) => {
-                    // Enter looks the bib up instead of saving or jumping fields.
-                    if (event.key !== "Enter" || !lookupEnabled) return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    startLookup(true);
-                  }}
-                  aria-invalid={bibError ? true : undefined}
-                  aria-describedby={describedBy(ids.bib, bibError, bibHint)}
-                  inputMode="text"
-                  autoCapitalize="characters"
-                  autoComplete="off"
-                  spellCheck={false}
-                  enterKeyHint={lookupEnabled ? "search" : "next"}
-                  maxLength={10}
-                  placeholder="1042"
-                />
-                {lookupEnabled ? (
-                  <button
-                    type="button"
-                    onClick={() => startLookup(true)}
-                    aria-busy={lookup.kind === "loading" || undefined}
-                    className={cx(button("secondary"), "shrink-0 px-4")}
-                  >
-                    {lookup.kind === "loading" ? (
-                      <CircleNotchIcon className="size-5 animate-spin" />
-                    ) : (
-                      <MagnifyingGlassIcon className="size-5" />
-                    )}
-                    Find
-                  </button>
-                ) : null}
-              </div>
-            </Field>
-            {lookupEnabled ? (
-              <div aria-live="polite">
-                <BibStatus
-                  state={lookup}
-                  events={knownEvents}
-                  currentEventId={eventOption.id}
-                  onPick={pick}
-                  onChooseEvent={chooseEvent}
-                  firstChoiceRef={firstChoiceRef}
-                />
-              </div>
-            ) : null}
-          </div>
-
-          <Field id={ids.name} label="Athlete name" error={shown.name}>
-            <input
-              ref={nameRef}
-              id={ids.name}
-              className={fieldBase}
-              value={athleteName}
-              onChange={(event) => {
-                setAthleteName(event.target.value);
-                typedDuring.current.name = true;
-                if (confirm) setConfirm(null);
-              }}
-              aria-invalid={shown.name ? true : undefined}
-              aria-describedby={describedBy(ids.name, shown.name)}
-              aria-required="true"
-              autoCapitalize="words"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="next"
-              maxLength={80}
-              placeholder="Full name"
-            />
-          </Field>
-
-          <Field id={ids.district} label="District" error={shown.district}>
-            <Select
-              ref={districtRef}
-              id={ids.district}
-              value={activeDistrict}
-              onChange={(event) => {
-                setDistrict(event.target.value);
-                typedDuring.current.district = true;
-              }}
-              aria-invalid={shown.district ? true : undefined}
-              aria-describedby={describedBy(ids.district, shown.district)}
-              aria-required="true"
-              className={activeDistrict ? undefined : "text-stone-400"}
-            >
-              <option value="">Select district</option>
-              {districts.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
           {officials.length ? (
             <Field id={ids.by} label="Entered by" hint="Remembered on this phone">
               <Select
@@ -1028,15 +1066,17 @@ function UnsentCallout({ item, others, onRetry, onSaveAnyway, onRemove }: Unsent
 }
 
 /**
- * Which athlete to fill in when a bib comes back. One athlete: that one. A
- * shared bib: the one whose gender matches the selected category, if exactly
- * one does. Otherwise null, and the official chooses.
+ * Which athlete to fill in when a bib comes back: the one with this bib in the
+ * selected category, Men or Women. An athlete with no gender in the
+ * participant list can't be ruled out, so counts too; a category that isn't
+ * Men or Women takes everyone. "none": nobody with this bib is in the
+ * category. "choose": more than one is, and the official picks.
  */
-function chooseAthlete(athletes: RegisteredAthlete[], category: string) {
-  if (athletes.length === 1) return 0;
+function chooseAthlete(athletes: RegisteredAthlete[], category: string): number | "none" | "choose" {
   const wanted = genderFromText(category);
-  const same = athletes.flatMap((athlete, index) => (wanted && athlete.gender === wanted ? [index] : []));
-  return same.length === 1 ? same[0] : null;
+  const fits = athletes.flatMap((athlete, index) => (!wanted || !athlete.gender || athlete.gender === wanted ? [index] : []));
+  if (!fits.length) return "none";
+  return fits.length === 1 ? fits[0] : "choose";
 }
 
 /** `list`, then the built-in events it lacks: all of them, or only those with an id in `ids`. */
