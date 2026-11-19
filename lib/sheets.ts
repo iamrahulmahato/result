@@ -11,7 +11,8 @@ import type { EntryInput, Mode, Result, TakenPlace } from "@/lib/types";
  * Everything the page needs from the sheet: the results, the points for each
  * place, and the dropdown lists from the LIST tab (null when they couldn't be
  * read; listsStatus says why). scriptVersion is the Apps Script's API version,
- * null for scripts older than version 2 and for the other connections.
+ * null for scripts older than version 2 and for the other connections. From
+ * version 3, a result may be saved without a district.
  */
 export type SheetData = {
   results: Result[];
@@ -326,7 +327,7 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
     // server already has the same result, read the sheet once: if it is still
     // there, this is a second save of it (two phones, one finisher); if it was
     // deleted, it is written again.
-    if (cache && cache.version !== 2 && placeClash(cache.results, entry).same) {
+    if (cache && (cache.version ?? 0) < 2 && placeClash(cache.results, entry).same) {
       const startedAt = Date.now();
       const fresh = await readViaScript(undefined, false);
       store(fresh, startedAt);
@@ -349,6 +350,10 @@ export async function appendResult(entry: EntryInput): Promise<SaveOutcome> {
     if (reply.ok === false) {
       const taken = asTaken(reply.taken);
       if (taken) throw new TakenError(taken);
+      // Scripts before version 3 need a district. Trying again won't help.
+      if (!entry.district && /incomplete/i.test(reply.error ?? "")) {
+        throw new SheetError("Choose a district. Saving without one needs the updated Apps Script.", 400);
+      }
       throw new SheetError(reply.error || "Apps Script rejected the entry.", 502);
     }
     // Scripts before version 2 don't say which row they wrote.
@@ -743,7 +748,8 @@ function cellsToResult(cells: RowCells, sheetRow: number, table: PointTable = PO
   const athleteName = text(cells.athleteName);
   const district = text(cells.district);
   const position = Number(String(cells.position).replace(/[^0-9]/g, ""));
-  if (!event || !athleteName || !district) return null;
+  // District may be empty: such a result counts for no district.
+  if (!event || !athleteName) return null;
   if (position !== 1 && position !== 2 && position !== 3) return null;
   const place = position as 1 | 2 | 3;
   // The Points cell as the sheet has it, 0 included. Empty or not a number:

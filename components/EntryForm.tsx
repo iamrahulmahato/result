@@ -70,6 +70,8 @@ type Props = {
   pinRequired: boolean;
   /** Shows Find next to the bib, which fills the athlete in from the participant list. */
   lookupEnabled: boolean;
+  /** A result may be saved without a district (it then counts for no district). */
+  districtOptional: boolean;
   /** This phone's saves that the sheet hasn't confirmed yet. */
   outbox: OutboxItem[];
   /** Whether the sheet has the save with this key. */
@@ -94,6 +96,7 @@ export function EntryForm({
   ready,
   pinRequired,
   lookupEnabled,
+  districtOptional,
   outbox,
   wasSaved,
   onSubmit,
@@ -199,7 +202,7 @@ export function EntryForm({
         : looksLikeFormula(trimmedName)
           ? `Names ${FORMULA_RULE}.`
           : "",
-    district: activeDistrict ? "" : "Choose the athlete's district.",
+    district: activeDistrict || districtOptional ? "" : "Choose the athlete's district.",
     bib: !trimmedBib || BIB_PATTERN.test(trimmedBib) ? "" : "Use letters, numbers and hyphens only.",
     pin: !pinRequired || pin.trim() ? "" : "Enter the entry code.",
   };
@@ -532,7 +535,11 @@ export function EntryForm({
 
     if (explicit) {
       // On to whatever still needs typing, or to Save when nothing does.
-      const nextField = !name.trim() ? nameRef.current : !chosen ? districtRef.current : submitRef.current;
+      const nextField = !name.trim()
+        ? nameRef.current
+        : !chosen && !districtOptional
+          ? districtRef.current
+          : submitRef.current;
       nextField?.focus();
     }
 
@@ -585,7 +592,7 @@ export function EntryForm({
     setConfirm({
       key,
       name: trimmedName,
-      detail: `${trimmedName} · ${placeLabel(position)} · ${activeDistrict} · ${pointsLabel(points[position])}`,
+      detail: [trimmedName, placeLabel(position), activeDistrict, pointsLabel(points[position])].filter(Boolean).join(" · "),
     });
     setConfirmKey((count) => count + 1);
     setAthleteName("");
@@ -767,7 +774,7 @@ export function EntryForm({
             />
           </Field>
 
-          <Field id={ids.district} label="District" error={shown.district}>
+          <Field id={ids.district} label="District" optional={districtOptional} error={shown.district}>
             <Select
               ref={districtRef}
               id={ids.district}
@@ -778,7 +785,7 @@ export function EntryForm({
               }}
               aria-invalid={shown.district ? true : undefined}
               aria-describedby={describedBy(ids.district, shown.district)}
-              aria-required="true"
+              aria-required={districtOptional ? undefined : "true"}
               className={activeDistrict ? undefined : "text-stone-400"}
             >
               <option value="">Select district</option>
@@ -885,7 +892,8 @@ export function EntryForm({
               ) : (
                 <>
                   {placeLabel(position)} in this event is already saved for{" "}
-                  <span className="font-medium">{existing.athleteName}</span>, {existing.district}.
+                  <span className="font-medium">{existing.athleteName}</span>
+                  {existing.district ? `, ${existing.district}` : ""}.
                 </>
               )}
             </Callout>
@@ -1017,12 +1025,13 @@ function UnsentCallout({ item, others, onRetry, onSaveAnyway, onRemove }: Unsent
       <p className="mt-1 wrap-anywhere">
         {taken ? (
           <>
-            {taken.athleteName} ({taken.district}) is already saved as {place} in {event}. {athleteName} wasn&apos;t
-            saved.
+            {taken.athleteName}
+            {taken.district ? ` (${taken.district})` : ""} is already saved as {place} in {event}. {athleteName}{" "}
+            wasn&apos;t saved.
           </>
         ) : (
           <>
-            {athleteName} · {place} · {district}. {item.error || "The sheet didn't answer."}
+            {[athleteName, place, district].filter(Boolean).join(" · ")}. {item.error || "The sheet didn't answer."}
           </>
         )}
       </p>

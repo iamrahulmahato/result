@@ -43,7 +43,8 @@ const SECRET = "";
 const DEFAULT_POINTS = { 1: 5, 2: 3, 3: 1 };
 // Sent with every reply, so the website can tell which version is deployed.
 // 2: place check, row numbers in save replies, lists=0.
-const API_VERSION = 2;
+// 3: District may be empty; such a result counts for no district.
+const API_VERSION = 3;
 // Note on the Points header. Once it is there, results saved before this
 // version have been switched to the Config formula, and that never runs again.
 const POINTS_NOTE =
@@ -103,7 +104,8 @@ function doGet(e) {
       sheetRow: index + 2,
     };
   }).filter(function (row) {
-    return row.event && row.athleteName && row.district && row.position >= 1 && row.position <= 3;
+    // District may be empty: many athletes have none in the participant list.
+    return row.event && row.athleteName && row.position >= 1 && row.position <= 3;
   });
   var reply = { ok: true, version: API_VERSION, points: readPoints_(ss), results: results };
   if (params.lists !== "0") {
@@ -134,11 +136,11 @@ function append_(body) {
       return json_({ ok: false, error: "Unauthorized" });
     }
     var position = Number(body.position);
-    if (!body.event || !body.athleteName || !body.district || [1, 2, 3].indexOf(position) === -1) {
+    if (!body.event || !body.athleteName || [1, 2, 3].indexOf(position) === -1) {
       return json_({ ok: false, error: "Incomplete entry" });
     }
     // Text starting with one of these would be stored as a formula.
-    var texts = [body.event, body.athleteName, body.district, body.enteredBy || ""];
+    var texts = [body.event, body.athleteName, body.district || "", body.enteredBy || ""];
     if (texts.some(function (value) { return /^[=+\-@]/.test(String(value)); })) {
       return json_({ ok: false, error: "Entries can't start with =, +, - or @" });
     }
@@ -169,7 +171,7 @@ function append_(body) {
         body.event,
         position,
         body.athleteName,
-        body.district,
+        body.district || "",
         body.bib || "",
         pointsFormula_(row),
         body.enteredBy || "",

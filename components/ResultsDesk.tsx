@@ -39,6 +39,8 @@ export function ResultsDesk() {
   const [pinRequired, setPinRequired] = useState(false);
   // Bib lookup is on unless the server says PARTICIPANTS_SHEET_ID=off.
   const [bibLookup, setBibLookup] = useState(true);
+  // The Apps Script's version: from 3 it takes a result without a district.
+  const [scriptVersion, setScriptVersion] = useState<number | null>(null);
   const [updatedAt, setUpdatedAt] = useState("");
   const [link, setLink] = useState<"live" | "local" | "down">("live");
   const [banner, setBanner] = useState("");
@@ -102,6 +104,7 @@ export function ResultsDesk() {
         points?: unknown;
         lists?: unknown;
         listsStatus?: unknown;
+        scriptVersion?: unknown;
         results?: Result[];
         error?: string;
       };
@@ -129,6 +132,7 @@ export function ResultsDesk() {
       setMode(data.mode ?? null);
       setPinRequired(Boolean(data.pinRequired));
       setBibLookup(data.bibLookup !== false);
+      setScriptVersion(typeof data.scriptVersion === "number" ? data.scriptVersion : null);
       if (withLists && data.listsStatus !== undefined) {
         // The form's dropdowns from the LIST tab.
         applySheetLists(data.lists, data.listsStatus);
@@ -212,6 +216,8 @@ export function ResultsDesk() {
 
   const table = useMemo(() => standings(counted), [counted]);
   const onSheet = mode === "service-account" || mode === "apps-script";
+  // Apps Script before version 3 refuses a result without a district; the other connections take it.
+  const districtOptional = mode !== null && (mode !== "apps-script" || (scriptVersion ?? 0) >= 3);
   const hasNotices = Boolean(banner) || mode === "local" || mode === "unconfigured";
   const actions = { onRetry: outbox.retry, onSaveAnyway: outbox.saveAnyway, onRemove: outbox.remove };
 
@@ -271,6 +277,7 @@ export function ResultsDesk() {
             ready={ready}
             pinRequired={pinRequired}
             lookupEnabled={bibLookup}
+            districtOptional={districtOptional}
             outbox={outbox.items}
             wasSaved={outbox.wasSaved}
             onSubmit={save}

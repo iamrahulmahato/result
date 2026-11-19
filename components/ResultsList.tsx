@@ -218,7 +218,7 @@ function ResultRow({ row, fresh, actions }: { row: ShownRow; fresh: boolean; act
         <div className="min-w-0 flex-1">
           <p className="text-base font-semibold text-stone-900 wrap-anywhere">{row.athleteName}</p>
           <p className="text-sm text-stone-500">
-            <span className="font-medium text-stone-700">{row.district}</span>
+            {row.district ? <span className="font-medium text-stone-700">{row.district}</span> : "No district"}
             {row.bib ? <> · Bib {row.bib}</> : null}
           </p>
         </div>

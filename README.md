@@ -40,7 +40,7 @@ GOOGLE_APPS_SCRIPT_URL=https://script.google.com/macros/s/…/exec
 
 6. Open that `/exec` URL in a browser. You should see `{"ok":true,"results":[...]}`.
 
-If you change the script later, deploy a **new version**: **Deploy → Manage deployments → Edit → Version: New version → Deploy**. Saving the script does not update the web app, and **New deployment** makes a new URL. Opening the `/exec` URL shows `"version":2` once the current script is live.
+If you change the script later, deploy a **new version**: **Deploy → Manage deployments → Edit → Version: New version → Deploy**. Saving the script does not update the web app, and **New deployment** makes a new URL. Opening the `/exec` URL shows `"version":3` once the current script is live.
 
 ### Option B — service account
 
@@ -90,7 +90,8 @@ Every phone that opens that URL shares one list. Each phone refreshes it every 1
 - Unsent rows stay on the phone. After a reload they're sent again, unless the sheet already has them.
 - Two phones saving the same place in the same event: the first one is saved. The second is told who already has the place and isn't saved; tap **Save anyway** if both are right (a tie). The same athlete saved twice, from one phone or two, gives one row.
 - If the "already saved" warning was showing when you tapped Save, the save goes through as before.
-- The check for two phones needs the current `apps-script/Code.gs` (version 2). With an older script, the website still checks what it has read in the last minute.
+- **District** is optional, since many athletes have none in the participant list. A result without one shows in Results as **No district** and adds no district points. This needs the current `apps-script/Code.gs` (version 3); with an older script the form still asks for a district, because the old script refuses a row without one.
+- The check for two phones needs the current `apps-script/Code.gs` (version 2 or later). With an older script, the website still checks what it has read in the last minute.
 
 ## Points: the Config tab
 
@@ -105,7 +106,7 @@ The `Config` tab in the spreadsheet sets the points: **Position** (1, 2, 3) in c
 
 Choose Men or Women first, then type a bib and tap **Find**, press Enter, or move on to the next field. The site looks the bib up in the participant list, a Google Sheet it reads but never changes, and fills in the athlete with that bib in the chosen category (from the Gender column: Male → Men, Female → Women). It never fills in an athlete of the other category, and never changes the category. It fills in:
 
-- **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", is left blank for you to choose.
+- **Name** and **District**. A district spelled differently, such as "East singhbum", "Purvi singhbum", "Jamshedpur" or "Saraikela kharswan", is matched to the district list. One it can't place, such as "Jharkhand", or one the list doesn't have, is left blank; choose it if you know it.
 - **Event**. The selected event stays if the athlete is registered for it; otherwise their only registered event is chosen. With several, the selected event stays.
 - **Age group**, from the "Age as on…" column, or from the road race entry for the run ("40 to 49 years; 5km"). A group that sits inside one of the event's groups counts: 35–39 is 30–39 for the run, 85+ is 80+.
 

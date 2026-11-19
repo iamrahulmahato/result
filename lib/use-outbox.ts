@@ -300,7 +300,8 @@ function readStored(): OutboxItem[] {
     const entry = raw.entry && typeof raw.entry === "object" ? (raw.entry as Record<string, unknown>) : null;
     const position = entry?.position;
     if (!entry || typeof raw.key !== "string" || (position !== 1 && position !== 2 && position !== 3)) continue;
-    if (!text(entry.event) || !text(entry.athleteName) || !text(entry.district)) continue;
+    // District may be empty.
+    if (!text(entry.event) || !text(entry.athleteName)) continue;
     const status = raw.status === "failed" || raw.status === "taken" ? raw.status : "sending";
     items.push({
       key: raw.key,

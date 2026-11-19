@@ -28,9 +28,7 @@ export function validateEntry(body: unknown): { ok: true; value: EntryInput } | 
   if (athleteName.length < 2) {
     return { ok: false, error: "Enter the athlete's name." };
   }
-  if (!district) {
-    return { ok: false, error: "Choose a district." };
-  }
+  // District may be empty: many athletes have none in the participant list.
   if (bib && !/^[A-Za-z0-9-]+$/.test(bib)) {
     return { ok: false, error: "Bib number can use letters, numbers, and hyphens." };
   }
