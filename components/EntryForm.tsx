@@ -342,38 +342,40 @@ export function EntryForm({
   }
 
   /**
-   * Fills in the athlete with this bib in `category` (Men or Women), never one
-   * of the other category. Nobody in it: the form says so and is left for
-   * typing. More than one: the official chooses.
+   * Shows and fills in only the athletes with this bib in `category`: Men
+   * shows the man, Women the woman, never one of the other category. Nobody
+   * in it: "Not found — enter manually", and the fields are left for typing.
+   * More than one: the official chooses. A category that isn't Men or Women
+   * (such as All) shows everyone. `all` is everyone with the bib, kept so that
+   * switching Men/Women matches again without a new lookup.
    */
   function matchAthlete(
     bibKey: string,
-    athletes: RegisteredAthlete[],
+    all: RegisteredAthlete[],
     category: string,
     { explicit, keepTyped }: { explicit: boolean; keepTyped: boolean },
   ) {
-    const choice = chooseAthlete(athletes, category);
-    if (choice === "none") {
+    const athletes = athletesFor(all, category);
+    if (!athletes.length) {
       clearAutoFill();
-      const others = athletes.map((item) => categoryForGender(item.gender, categories) ?? item.gender ?? "");
-      setLookup({ kind: "no-match", bib: bibKey, athletes, category, others: [...new Set(others.filter(Boolean))] });
+      setLookup({ kind: "no-match", bib: bibKey, all, category });
       // Straight on to typing the name.
       if (explicit) nameRef.current?.focus();
       return;
     }
-    if (choice === "choose") {
+    if (athletes.length > 1) {
       clearAutoFill();
-      setLookup({ kind: "found", bib: bibKey, athletes, picked: null, report: null });
+      setLookup({ kind: "found", bib: bibKey, all, athletes, picked: null, report: null });
       focusChoice.current = explicit;
       return;
     }
-    const report = fill(athletes[choice], {
-      category,
-      keepTyped,
-      explicit,
-      pickedBy: athletes.length > 1 ? category : null,
-    });
-    setLookup({ kind: "found", bib: bibKey, athletes, picked: choice, report });
+    const [athlete] = athletes;
+    // With All (neither Men nor Women chosen), the result goes under the athlete's own category.
+    const fillCategory = genderFromText(category)
+      ? category
+      : (categoryForGender(athlete.gender, categories) ?? category);
+    const report = fill(athlete, { category: fillCategory, keepTyped, explicit });
+    setLookup({ kind: "found", bib: bibKey, all, athletes, picked: 0, report });
   }
 
   /**
@@ -385,16 +387,16 @@ export function EntryForm({
     setCategory(next);
     if (next === activeCategory) return;
     if (lookup.kind !== "found" && lookup.kind !== "no-match") return;
-    matchAthlete(lookup.bib, lookup.athletes, next, { explicit: false, keepTyped: false });
+    matchAthlete(lookup.bib, lookup.all, next, { explicit: false, keepTyped: false });
   }
 
-  /** The official chose one of the athletes who share the bib: the category becomes theirs. */
+  /** The official chose one of the athletes shown for the bib: the category becomes theirs. */
   function pick(index: number) {
     if (lookup.kind !== "found") return;
     const athlete = lookup.athletes[index];
     if (!athlete) return;
     const category = categoryForGender(athlete.gender, categories) ?? activeCategory;
-    const report = fill(athlete, { category, keepTyped: false, explicit: true, pickedBy: null });
+    const report = fill(athlete, { category, keepTyped: false, explicit: true });
     setLookup({ ...lookup, picked: index, report });
   }
 
@@ -470,8 +472,7 @@ export function EntryForm({
       category,
       keepTyped,
       explicit,
-      pickedBy,
-    }: { category: string; keepTyped: boolean; explicit: boolean; pickedBy: string | null },
+    }: { category: string; keepTyped: boolean; explicit: boolean },
   ): FillReport {
     const previous = autoFilled.current;
     const next: { name?: string; district?: string } = {};
@@ -549,7 +550,6 @@ export function EntryForm({
       keptName: keepName && Boolean(athlete.name) && athlete.name !== athleteName.trim(),
       keptDistrict: keepDistrict && match.status === "matched" && match.value !== activeDistrict,
       savingUnder: changed ? formatEvent(nextEvent.name, nextCategory, nextAge) : null,
-      pickedBy,
     };
   }
 
@@ -1075,17 +1075,17 @@ function UnsentCallout({ item, others, onRetry, onSaveAnyway, onRemove }: Unsent
 }
 
 /**
- * Which athlete to fill in when a bib comes back: the one with this bib in the
- * selected category, Men or Women. An athlete with no gender in the
- * participant list can't be ruled out, so counts too; a category that isn't
- * Men or Women takes everyone. "none": nobody with this bib is in the
- * category. "choose": more than one is, and the official picks.
+ * The athletes with a bib to show for the selected category. Men: only those
+ * listed as men. Women: only women. An athlete with no gender in the
+ * participant list can't be ruled out, so is shown when nobody of the selected
+ * gender has the bib. A category that isn't Men or Women (such as All) shows
+ * everyone.
  */
-function chooseAthlete(athletes: RegisteredAthlete[], category: string): number | "none" | "choose" {
+function athletesFor(athletes: RegisteredAthlete[], category: string) {
   const wanted = genderFromText(category);
-  const fits = athletes.flatMap((athlete, index) => (!wanted || !athlete.gender || athlete.gender === wanted ? [index] : []));
-  if (!fits.length) return "none";
-  return fits.length === 1 ? fits[0] : "choose";
+  if (!wanted) return athletes;
+  const same = athletes.filter((athlete) => athlete.gender === wanted);
+  return same.length ? same : athletes.filter((athlete) => !athlete.gender);
 }
 
 /** `list`, then the built-in events it lacks: all of them, or only those with an id in `ids`. */

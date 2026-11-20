@@ -17,8 +17,6 @@ export type FillReport = {
   keptDistrict: boolean;
   /** The event label the form now saves under, when the lookup changed the event, category or age group. */
   savingUnder: string | null;
-  /** One of several athletes with this bib, picked because this category is selected. */
-  pickedBy: string | null;
 };
 
 export type LookupState =
@@ -26,12 +24,21 @@ export type LookupState =
   /** Find was tapped with no bib, or with characters a bib can't have. */
   | { kind: "invalid"; bib: string }
   | { kind: "loading"; bib: string }
-  | { kind: "found"; bib: string; athletes: RegisteredAthlete[]; picked: number | null; report: FillReport | null }
   /**
-   * The bib is in the participant list, but not in the selected category.
-   * others: the categories it is registered in, as the form names them.
+   * athletes: the ones shown, those with this bib in the selected category;
+   * picked indexes into it. all: everyone with this bib, for when the
+   * category changes.
    */
-  | { kind: "no-match"; bib: string; athletes: RegisteredAthlete[]; category: string; others: string[] }
+  | {
+      kind: "found";
+      bib: string;
+      athletes: RegisteredAthlete[];
+      all: RegisteredAthlete[];
+      picked: number | null;
+      report: FillReport | null;
+    }
+  /** The bib is in the participant list, but nobody with it is in the selected category. */
+  | { kind: "no-match"; bib: string; all: RegisteredAthlete[]; category: string }
   | { kind: "not-found"; bib: string }
   | { kind: "error"; bib: string; message: string };
 
@@ -74,19 +81,14 @@ export function BibStatus({ state, events, currentEventId, onPick, onChooseEvent
     );
   }
 
+  // Nobody with this bib in the selected category. The other category's athlete isn't shown.
   if (state.kind === "no-match") {
-    const [other, ...more] = state.others;
     return (
       <Callout tone="warning" className="mt-3 animate-enter">
-        <p className="font-medium">
-          Bib {state.bib} isn&apos;t registered for {state.category} — enter manually
+        <p className="font-medium">Not found — enter manually</p>
+        <p className="mt-1">
+          Bib {state.bib} isn&apos;t in the participant list for {state.category}.
         </p>
-        {other ? (
-          <p className="mt-1">
-            It&apos;s registered for {state.others.join(" and ")}.
-            {more.length ? null : ` Choose ${other} above to fill it in.`}
-          </p>
-        ) : null}
       </Callout>
     );
   }
@@ -206,9 +208,6 @@ function summary(athlete: RegisteredAthlete, report: FillReport | null) {
 /** What the lookup did. A field it couldn't fill gets no note: it is just left blank. */
 function notesFor(report: FillReport): Note[] {
   const notes: Note[] = [];
-  if (report.pickedBy) {
-    notes.push({ text: `Filled in the ${report.pickedBy} entry, because ${report.pickedBy} is selected.` });
-  }
   if (report.keptName) notes.push({ text: "Kept the name you typed." });
   if (report.district.status === "matched" && !report.district.exact) {
     notes.push({ text: `District listed as “${report.districtText}”.` });
