@@ -1,8 +1,107 @@
-# Jharkhand Masters results desk
+<p align="center">
+  <img src="docs/brand/logo.svg" alt="Trackside" width="360">
+</p>
 
-Phone-first results entry for the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run, 21–22 November 2026, JRD Tata Sports Complex, Jamshedpur.
+<p align="center">
+  <strong>Live results for athletics meets.</strong><br>
+  Bib in, podium out: officials enter results on their phones, and every phone sees the results and district standings as they happen.
+</p>
 
-Officials save 1st, 2nd, and 3rd. Every open phone polls the same list. Points per place come from the sheet's `Config` tab (5, 3, and 1 if it has none) and are totaled by district. Each save adds one row to the `Results` tab.
+<p align="center">
+  <a href="https://resultjsr.vercel.app"><strong>resultjsr.vercel.app</strong></a> ·
+  First used at the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run, 21–22 November 2026, Jamshedpur
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/phone-start.png" alt="The results form on a phone" width="240">
+  <img src="docs/screenshots/phone-bib-found.png" alt="A bib looked up and the athlete filled in" width="240">
+  <img src="docs/screenshots/phone-points.png" alt="District points" width="240">
+</p>
+
+## Why Trackside
+
+Masters athletics gives medals per event, per gender and per 5-year age group, and every podium place earns points for the athlete's district. A two-day meet means well over a hundred small medal events, a points table that has to stay correct, and officials entering results on phones at the trackside, often several at once.
+
+Trackside replaces paper sheets and hand-totalled points with one shared, phone-first results desk:
+
+- **Bib in, athlete out.** Type the bib and tap Find. Trackside fills in the name, district, age group and event from the registration sheet, and only shows the athlete of the category you chose.
+- **Saving never waits.** The result is on screen at once. It goes to the Google Sheet in the background, with retry if the signal drops.
+- **One live board.** Every phone shows the same results and district standings, refreshed every 15–20 seconds.
+- **Safe with several officials.** Places already saved are marked. If two phones save the same place at once, the second is told who has it.
+- **Run from a spreadsheet.** The organisers' Google Sheet is the database and the control panel: results, points per place and every dropdown list. There's nothing to install and no admin panel to learn.
+
+## Proven at a live meet
+
+Trackside ran the results desk for the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run on 21–22 November 2026, at JRD Tata Sports Complex, Jamshedpur.
+
+| | |
+|---|---|
+| **337** | results entered over two days |
+| **141** | medal events across 13 events, including the 3 km and 5 km run |
+| **0.014 s** | from tapping Save to the result on screen |
+| **0.28 s** | from tapping Find to the athlete filled in |
+| **27 s** | median time between one official's entries |
+| **7 a minute** | peak entry rate |
+| **47 s** | median time to enter a full podium |
+| **94%** | of saved names came exactly from the registration sheet |
+| **≤ 360 an hour** | Google Sheet reads, however many phones are open |
+
+<p align="center">
+  <img src="docs/charts/entries-per-hour.svg" alt="Results saved per hour on 21 and 22 November 2026" width="720">
+</p>
+
+<p align="center">
+  <img src="docs/charts/wait-times.svg" alt="How long an official waits: 0.014 s to save, 0.28 s to find a bib" width="720">
+</p>
+
+<details>
+<summary>How these numbers were measured</summary>
+
+- **Results, entry pace and podiums** are counted from the save times in the Results tab for 21–22 November 2026 (IST). The time between entries is per official, leaving out breaks of 5 minutes or more.
+- **Response times** were timed on the live site in a phone-sized browser on 16 December 2026, without saving anything. They include the internet round trip from the test computer.
+- **Sheet reads** follow from the settings: the server shares one copy of the sheet among all phones for 10 seconds, so it reads Google at most about 360 times an hour.
+- **Names** count as from the registration sheet when the saved name matches the registered name for that bib exactly.
+
+</details>
+
+## Features
+
+| | |
+|---|---|
+| **Bib lookup** | Fills name, district, age group and event; matches misspelt districts ("East singhbum" → East Singhbhum); shows only the chosen category's athlete when a man and a woman share a bib; adds missing events, age groups and districts to the dropdowns. |
+| **Instant, safe saving** | Results appear at once and go to the sheet in the background. Failed saves are kept, retried and marked **Not saved** with **Retry**. A save sent twice makes one row. |
+| **Live results** | Grouped by event, in podium order, with search by name, district, event or bib. |
+| **District points** | Medal counts and points per district, with ties broken by 1st places, then 2nd. Points per place come from the sheet's Config tab. |
+| **Guard rails** | Places already saved are ticked; a warning shows before a place is saved again; two phones can't both take one place without **Save anyway**. |
+| **Phone first** | Category and bib at the top, a pinned Save button, 44 px tap targets, and layouts checked down to 320 px wide. |
+| **Organiser controls** | The LIST tab sets events, age groups, districts, officials and categories. A password-locked Settings page shows what's in use. |
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="Trackside on a laptop: the results form beside the live results" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/phone-saved.png" alt="Saved: the result is listed while it goes to the sheet" width="240">
+  <img src="docs/screenshots/phone-results.png" alt="Live results grouped by event" width="240">
+</p>
+
+_Screenshots use made-up athletes._
+
+## How it works
+
+```
+Phone browser   ->  Next.js on Vercel   ->  Apps Script web app   ->  Results sheet
+form, results,      /api/results            place check in a lock     Results, Config, LIST tabs
+district points     /api/participants   ->  Registration sheet (read only)
+```
+
+Built with Next.js 16, React 19, TypeScript and Tailwind CSS 4, hosted on Vercel. Results are stored in Google Sheets through a Google Apps Script web app (`apps-script/Code.gs`), so no Google Cloud project or database is needed.
+
+---
+
+# Setup and operations
+
+The rest of this README is the operations guide: connecting the sheets, deploying, and running a meet.
 
 ## Run it on this computer
 

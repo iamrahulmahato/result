@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowClockwiseIcon, GearSixIcon, IconContext, PersonSimpleRunIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, GearSixIcon, IconContext } from "@phosphor-icons/react";
+import { BRAND, BrandMark } from "@/components/Brand";
 import { EntryForm } from "@/components/EntryForm";
 import { Leaderboard } from "@/components/Leaderboard";
 import { ResultsList } from "@/components/ResultsList";
@@ -295,6 +296,12 @@ export function ResultsDesk() {
             Everyone on this page sees the same list. It refreshes every 15 to 20 seconds.
           </p>
         ) : null}
+        <footer className="mt-6 flex items-center justify-center gap-2 text-xs text-stone-400">
+          <BrandMark className="size-4 rounded-[4px]" />
+          <span>
+            <span className="font-medium text-stone-500">{BRAND.name}</span> · {BRAND.tagline}
+          </span>
+        </footer>
       </div>
     </IconContext.Provider>
   );
@@ -315,14 +322,12 @@ function outboxRow(item: OutboxItem, points: PointTable): ShownRow {
 
 function Masthead() {
   return (
-    <header className="animate-rise-in pt-6 pb-4 sm:pt-8 sm:pb-6">
+    <header className="animate-rise-in pt-5 pb-4 sm:pt-8 sm:pb-6">
       <div className="flex items-center gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-white shadow-sm">
-          <PersonSimpleRunIcon weight="fill" className="size-6" />
-        </span>
-        <div className="min-w-0 flex-1 text-sm">
-          <p className="font-medium text-stone-900">21–22 November 2026</p>
-          <p className="text-stone-500">JRD Tata Sports Complex, Jamshedpur</p>
+        <BrandMark className="size-10 shrink-0 rounded-xl shadow-sm" />
+        <div className="min-w-0 flex-1">
+          <p className="text-base/5 font-semibold tracking-tight text-stone-900">{BRAND.name}</p>
+          <p className="truncate text-sm text-stone-500">{BRAND.tagline}</p>
         </div>
         {/* Dropdown lists for the form. Out of the way of entry, one tap from the top. */}
         <Link
@@ -335,7 +340,7 @@ function Masthead() {
           <span className="hidden sm:inline">Settings</span>
         </Link>
       </div>
-      <h1 className="mt-4 text-2xl font-semibold tracking-tight text-stone-900 sm:text-3xl">Jharkhand State Masters</h1>
+      <h1 className="mt-3 text-2xl font-semibold tracking-tight text-stone-900 sm:mt-4 sm:text-3xl">Jharkhand State Masters</h1>
       <p className="mt-1 text-base text-stone-600">
         <span className="block sm:inline">6th Athletics Championship</span>
         <span aria-hidden="true" className="hidden px-2 text-stone-400 sm:inline">
@@ -343,6 +348,7 @@ function Masthead() {
         </span>
         <span className="block sm:inline">3rd Great Jharkhand Run</span>
       </p>
+      <p className="mt-1 text-sm text-stone-500">21–22 November 2026 · JRD Tata Sports Complex, Jamshedpur</p>
     </header>
   );
 }

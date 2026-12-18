@@ -9,10 +9,10 @@ const geist = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "Results · Jharkhand State Masters",
+  title: "Trackside · Jharkhand State Masters results",
   description:
-    "Live results entry for the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run, Jamshedpur.",
-  applicationName: "Jharkhand Masters Results",
+    "Trackside: live results for the 6th Jharkhand State Masters Athletics Championship and the 3rd Great Jharkhand Run, Jamshedpur.",
+  applicationName: "Trackside",
 };
 
 export const viewport: Viewport = {

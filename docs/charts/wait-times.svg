@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" role="img" aria-labelledby="t d">
+  <title id="t">How long an official waits, in seconds</title>
+  <desc id="d">Save tap to result on screen 0.014 s. Same bib again 0.007 s. Bib to name filled 0.28 s. Sheet write in the background 3.2 s. Save before the speed-up 7.3 s.</desc>
+  <rect width="760" height="380" fill="#ffffff"/>
+  <text x="24" y="36" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="600" fill="#1c1917">How long an official waits</text>
+  <text x="24" y="60" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#57534e">Median, in seconds · measured on resultjsr.vercel.app in a phone-sized browser</text>
+  <line x1="316" x2="316" y1="88" y2="318" stroke="#a8a29e" stroke-width="1"/>
+  <line x1="416" x2="416" y1="88" y2="318" stroke="#e7e5e4" stroke-width="1"/>
+  <line x1="516" x2="516" y1="88" y2="318" stroke="#e7e5e4" stroke-width="1"/>
+  <line x1="616" x2="616" y1="88" y2="318" stroke="#e7e5e4" stroke-width="1"/>
+  <line x1="716" x2="716" y1="88" y2="318" stroke="#e7e5e4" stroke-width="1"/>
+  <text x="316" y="336" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">0 s</text>
+  <text x="416" y="336" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">2 s</text>
+  <text x="516" y="336" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">4 s</text>
+  <text x="616" y="336" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">6 s</text>
+  <text x="716" y="336" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="middle">8 s</text>
+
+  <text x="300" y="117" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#1c1917" text-anchor="end">Save tap → result on screen</text>
+  <rect x="316" y="100" width="3" height="24" rx="1.5" fill="#16a34a"/>
+  <text x="328" y="117" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600" fill="#15803d">0.014 s</text>
+
+  <text x="300" y="163" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#1c1917" text-anchor="end">Find, same bib again</text>
+  <rect x="316" y="146" width="3" height="24" rx="1.5" fill="#16a34a"/>
+  <text x="328" y="163" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600" fill="#15803d">0.007 s</text>
+
+  <text x="300" y="209" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#1c1917" text-anchor="end">Find → athlete filled in</text>
+  <rect x="316" y="192" width="14" height="24" rx="3" fill="#16a34a"/>
+  <text x="338" y="209" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600" fill="#15803d">0.28 s</text>
+
+  <text x="300" y="255" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#1c1917" text-anchor="end">Write to Google Sheet</text>
+  <rect x="316" y="238" width="160" height="24" rx="3" fill="#a8a29e"/>
+  <text x="484" y="255" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600" fill="#57534e">3.2 s, in the background</text>
+
+  <text x="300" y="301" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#1c1917" text-anchor="end">Save before the speed-up</text>
+  <rect x="316" y="284" width="365" height="24" rx="3" fill="#dc2626"/>
+  <text x="689" y="301" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" font-weight="600" fill="#b91c1c">7.3 s</text>
+
+  <text x="24" y="366" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c">Green: the official waits. Grey: runs in the background. Red: one save measured on 19 Nov, before saves stopped waiting for Google.</text>
+</svg>

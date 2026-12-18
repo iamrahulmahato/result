@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SettingsDesk } from "@/components/SettingsDesk";
 
 export const metadata: Metadata = {
-  title: "Settings · Jharkhand State Masters",
+  title: "Settings · Trackside",
   robots: { index: false },
 };
 

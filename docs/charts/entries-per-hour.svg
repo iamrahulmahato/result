@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" width="760" height="400" role="img" aria-labelledby="t d">
+  <title id="t">Results saved per hour, 21 and 22 November 2026</title>
+  <desc id="d">Bar chart of results saved each hour (IST). 21 Nov: 131 results. 22 Nov: 206 results.</desc>
+  <rect width="760" height="400" fill="#ffffff"/>
+  <text x="56" y="36" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="20" font-weight="600" fill="#1c1917">Results saved per hour</text>
+  <text x="56" y="60" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#57534e">Jharkhand State Masters, JRD Tata Sports Complex · times in IST · 337 results</text>
+  <rect x="486" y="74" width="12" height="12" rx="2" fill="#2563eb"/>
+  <text x="504" y="85" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#1c1917">21 Nov (131)</text>
+  <rect x="614" y="74" width="12" height="12" rx="2" fill="#ea580c"/>
+  <text x="632" y="85" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#1c1917">22 Nov (206)</text>
+  <line x1="56" x2="736" y1="336.0" y2="336.0" stroke="#a8a29e" stroke-width="1"/>
+  <text x="46" y="340.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="end">0</text>
+  <line x1="56" x2="736" y1="282.7" y2="282.7" stroke="#e7e5e4" stroke-width="1"/>
+  <text x="46" y="286.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="end">10</text>
+  <line x1="56" x2="736" y1="229.3" y2="229.3" stroke="#e7e5e4" stroke-width="1"/>
+  <text x="46" y="233.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="end">20</text>
+  <line x1="56" x2="736" y1="176.0" y2="176.0" stroke="#e7e5e4" stroke-width="1"/>
+  <text x="46" y="180.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="end">30</text>
+  <line x1="56" x2="736" y1="122.7" y2="122.7" stroke="#e7e5e4" stroke-width="1"/>
+  <text x="46" y="126.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c" text-anchor="end">40</text>
+  <rect x="95.8" y="176.0" width="26" height="160.0" rx="3" fill="#ea580c"/>
+  <text x="108.8" y="170.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">30</text>
+  <text x="93.8" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">08:00</text>
+  <rect x="141.3" y="282.7" width="26" height="53.3" rx="3" fill="#2563eb"/>
+  <text x="154.3" y="276.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">10</text>
+  <rect x="171.3" y="154.7" width="26" height="181.3" rx="3" fill="#ea580c"/>
+  <text x="184.3" y="148.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">34</text>
+  <text x="169.3" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">09:00</text>
+  <rect x="216.9" y="181.3" width="26" height="154.7" rx="3" fill="#2563eb"/>
+  <text x="229.9" y="175.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">29</text>
+  <rect x="246.9" y="165.3" width="26" height="170.7" rx="3" fill="#ea580c"/>
+  <text x="259.9" y="159.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">32</text>
+  <text x="244.9" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">10:00</text>
+  <rect x="292.4" y="293.3" width="26" height="42.7" rx="3" fill="#2563eb"/>
+  <text x="305.4" y="287.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">8</text>
+  <rect x="322.4" y="229.3" width="26" height="106.7" rx="3" fill="#ea580c"/>
+  <text x="335.4" y="223.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">20</text>
+  <text x="320.4" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">11:00</text>
+  <rect x="368.0" y="213.3" width="26" height="122.7" rx="3" fill="#2563eb"/>
+  <text x="381.0" y="207.3" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">23</text>
+  <rect x="398.0" y="112.0" width="26" height="224.0" rx="3" fill="#ea580c"/>
+  <text x="411.0" y="106.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">42</text>
+  <text x="396.0" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">12:00</text>
+  <rect x="443.6" y="304.0" width="26" height="32.0" rx="3" fill="#2563eb"/>
+  <text x="456.6" y="298.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">6</text>
+  <rect x="473.6" y="266.7" width="26" height="69.3" rx="3" fill="#ea580c"/>
+  <text x="486.6" y="260.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">13</text>
+  <text x="471.6" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">13:00</text>
+  <rect x="519.1" y="218.7" width="26" height="117.3" rx="3" fill="#2563eb"/>
+  <text x="532.1" y="212.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">22</text>
+  <rect x="549.1" y="170.7" width="26" height="165.3" rx="3" fill="#ea580c"/>
+  <text x="562.1" y="164.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">31</text>
+  <text x="547.1" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">14:00</text>
+  <rect x="594.7" y="160.0" width="26" height="176.0" rx="3" fill="#2563eb"/>
+  <text x="607.7" y="154.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">33</text>
+  <rect x="624.7" y="320.0" width="26" height="16.0" rx="3" fill="#ea580c"/>
+  <text x="637.7" y="314.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">3</text>
+  <text x="622.7" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">15:00</text>
+  <rect x="700.2" y="330.7" width="26" height="5.3" rx="3" fill="#ea580c"/>
+  <text x="713.2" y="324.7" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="600" fill="#1c1917" text-anchor="middle">1</text>
+  <text x="698.2" y="358" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#57534e" text-anchor="middle">16:00</text>
+  <text x="56" y="386" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="12" fill="#78716c">Each bar counts the results saved in that hour, from the Timestamp column of the Results tab.</text>
+</svg>
